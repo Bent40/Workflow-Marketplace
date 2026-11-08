@@ -982,7 +982,8 @@ def profile_readiness(root: Path, subsystems: dict, profile: dict) -> dict:
 
 def build_plan(root: Path, boot: dict, profile: dict, want_packs: list[str],
                profile_confirmed: bool, *, envelope: str = "full",
-               posture: str = "civilian") -> dict:
+               posture: str = "civilian", extra_skills: list[str] | None = None,
+               skill_overrides_mode: str = "on") -> dict:
     """S6: diff current state vs the profile (+ selected addon packs already
     folded into want_packs) -> ordered steps, each tagged with its authority
     class, SCOPED to the involvement envelope (D5: steps outside the envelope
@@ -1020,6 +1021,36 @@ def build_plan(root: Path, boot: dict, profile: dict, want_packs: list[str],
         sat = " + satellite path warnings" if envelope in ("satellite", "partial") else ""
         _auto(f"append/refresh activation block ({profile.get('id')}{sat}) in CLAUDE.md{block_note}",
               "block")
+    # Skill-listing visibility (skillOverrides in .claude/settings.local.json):
+    # keep the profile's skills fully listed, demote the rest to name-only.
+    # After install (computed LIVE at apply time), never in observer, never
+    # after a recorded `--skill-overrides off`.
+    if envelope != "observer" and skill_overrides_mode != "off":
+        install_pending = any(s["action"] == "install" for s in auto)
+        prior_managed = _prior_managed(_read_prior_boot(root))
+        sop = plan_skill_overrides(root, profile, want_packs, extra_skills or [],
+                                   _read_prior_boot(root))
+        need = (" [needs confirmed --profile]" if not profile_confirmed else "")
+        b = listing_budgets()
+        if sop["status"] == "fail-closed":
+            _auto(f"skill overrides in {SETTINGS_LOCAL_REL}: FAIL-CLOSED — {sop['error']} "
+                  f"(will not overwrite){need}", "skill-overrides")
+        elif sop["status"] == "empty" and install_pending:
+            _auto(f"skill overrides in {SETTINGS_LOCAL_REL}: profile skills on, the rest "
+                  f"name-only — computed live after the install{need}", "skill-overrides")
+        elif sop["status"] == "ok" and (sop["name_only"] or prior_managed):
+            verb = "refresh" if prior_managed else "write"
+            if not sop["changed"]:
+                verb = "verify (unchanged)"
+            _auto(f"{verb} skill overrides in {SETTINGS_LOCAL_REL} (gitignored, merged — your "
+                  f"keys/entries kept): {sop['on']} on · {sop['name_only']} name-only of "
+                  f"{sop['skills']} present{need}", "skill-overrides")
+            auto[-1]["detail"] = [
+                f"listing ≈{_fmt_k(sop['before'])} → ≈{_fmt_k(sop['after'])} chars · before: "
+                f"{fmt_listing_vs_budgets(sop['before'])} · after: "
+                f"{fmt_listing_vs_budgets(sop['after'])}",
+                f"(estimate: budget ≈ 1% × context × 4 chars/token = ≈{_fmt_k(b['200K'])} @200K, "
+                f"≈{_fmt_k(b['1M'])} @1M · undo: wf start --skill-overrides off)"]
     _auto("write _workflow/boot.json receipt", "boot")
 
     readiness = boot.get("readiness") or {}
@@ -1178,7 +1209,8 @@ def enrich(boot: dict, root: Path, *, intent: str | None = None,
            profile_arg: str | None = None, addons_arg: list[str] | None = None,
            size_arg: str | None = None, involvement_arg: str | None = None,
            packs_arg: list[str] | None = None,
-           posture_arg: str | None = None) -> dict:
+           posture_arg: str | None = None,
+           skill_overrides_arg: str | None = None) -> dict:
     """M2+M3: add S5 size, the involvement envelope (D5 — resolved BEFORE the
     profile proposal is allowed to shape any plan step), activation proposal,
     profile-relative S4, and the envelope-scoped S6 plan to a brownfield scan.
@@ -1266,8 +1298,14 @@ def enrich(boot: dict, root: Path, *, intent: str | None = None,
             want_packs.append(str(a["ref"]))
     if inv == "partial" and packs_arg:
         want_packs = list(packs_arg)
+    prior_so = prior.get("skill_overrides") if isinstance(prior.get("skill_overrides"), dict) else {}
+    so_mode = skill_overrides_arg or prior_so.get("state") or "on"
+    extra_skills = [str(a["ref"]) for _, a in sel if a.get("unit") == "skill"]
     boot["_plan"] = build_plan(root, boot, profile, want_packs, confirmed_profile,
-                               envelope=inv, posture=posture)
+                               envelope=inv, posture=posture,
+                               extra_skills=extra_skills,
+                               skill_overrides_mode=so_mode)
+    boot["_extra_skills"] = extra_skills
     boot["_profile_obj"] = profile
     boot["_addons_sel"] = sel
     boot["_want_packs"] = want_packs
@@ -1338,6 +1376,13 @@ def apply_plan(root: Path, boot: dict, *, accept: list[str],
             verb = upsert_block(root / "CLAUDE.md", block)
             boot["activation"]["applied_at"] = _now_iso()[:10]
             log.append(f"{step['id']} activation block {verb} in CLAUDE.md (posture {posture})")
+        elif action == "skill-overrides":
+            if not boot["activation"]["confirmed"]:
+                log.append(f"{step['id']} skill overrides SKIPPED — profile not confirmed "
+                           "(pass --profile <id>)")
+                continue
+            log.append(f"{step['id']} " + apply_skill_overrides(
+                root, boot, profile, boot["_want_packs"], boot.get("_extra_skills") or []))
         elif action == "boot":
             pass  # written once, after all steps, by the caller
         elif action == "install":
@@ -1555,6 +1600,8 @@ def render_report(boot: dict, root: Path) -> str:
         lines.append("  plan (nothing has been written):")
         for step in plan["auto"]:
             lines.append(f"  auto-do   {step['id']} {step['desc']}")
+            for d in step.get("detail") or []:
+                lines.append(f"              {d}")
         for offer in plan["offers"]:
             lines.append(f"  offers    {offer['id']} {offer['desc']}")
         for i, item in enumerate(plan["yours"], 1):
@@ -1595,7 +1642,7 @@ def write_boot(root: Path, boot: dict) -> Path:
     # Creation-mode facts survive later rescans: a rescan's boot dict doesn't
     # re-derive them, so carry them forward rather than silently dropping a
     # recorded interview answer.
-    for carry in ("takeover_notes", "variant", "stack_choice"):
+    for carry in ("takeover_notes", "variant", "stack_choice", "skill_overrides"):
         if boot.get(carry) is None and prior.get(carry) is not None:
             boot[carry] = prior[carry]
     # Preserve prior opt-outs verbatim: --write must never launder a recorded
@@ -1610,6 +1657,333 @@ def write_boot(root: Path, boot: dict) -> Path:
     dest.write_text(json.dumps(_strip_transient(boot), indent=2, sort_keys=False) + "\n",
                     encoding="utf-8")
     return dest
+
+
+# ── skill-listing budget + skillOverrides (settings.local.json) ─────────────
+# Claude Code shows the model a listing of skill names + descriptions capped
+# at ~1% of the context window; on overflow it keeps every name but drops the
+# descriptions of the least-used skills, so they stop auto-firing. A project
+# whose activation profile is known can keep its OWN skills fully listed and
+# demote the rest to `name-only` via `skillOverrides` in
+# .claude/settings.local.json (the same file the /skills menu writes). Values
+# here are ESTIMATES: budget ≈ 1% × context tokens × 4 chars/token.
+
+SETTINGS_LOCAL_REL = Path(".claude") / "settings.local.json"
+SKILL_OVERRIDE_VALUES = ("on", "name-only", "user-invocable-only", "off")
+WF_OVERRIDE_VALUE = "name-only"  # the ONLY value wf ever writes (never "off")
+LISTING_ENTRY_CAP = 1536         # description+when_to_use cap per entry
+LISTING_CONTEXTS = (("200K", 200_000), ("1M", 1_000_000))
+ALWAYS_ON_SKILLS = ("bmad-help",)  # + every workflow-* skill present
+
+
+def listing_budgets() -> dict[str, int]:
+    """Estimated listing budget in chars per context size (1% × tokens × 4)."""
+    return {label: int(tokens * 0.01 * 4) for label, tokens in LISTING_CONTEXTS}
+
+
+def _wf_install_mod():
+    """The wf-install module (its pack->skill resolver is authoritative —
+    reused, never duplicated). None when it cannot be loaded."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "wf_install", REPO_ROOT / "scripts" / "wf-install.py")
+        mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        return mod
+    except Exception:  # noqa: BLE001 — callers fail closed on None
+        return None
+
+
+def present_skills(root: Path) -> list[str]:
+    """Skill dir names that actually exist in <root>/.claude/skills."""
+    d = root / ".claude" / "skills"
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir() if (p / "SKILL.md").is_file())
+
+
+def _skill_listing_text(skill_md: Path) -> tuple[str, bool]:
+    """(description[+ when_to_use], parsed?) from a SKILL.md frontmatter."""
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except OSError:
+        return "", False
+    m = re.match(r"---\r?\n(.*?)\r?\n---", text, re.S)
+    fm = _load_yaml_text(m.group(1)) if m else None
+    if not isinstance(fm, dict):
+        return "", False
+    desc = str(fm.get("description") or "").strip()
+    when = str(fm.get("when_to_use") or "").strip()
+    return (f"{desc} {when}".strip() if when else desc), True
+
+
+def read_settings_local(root: Path) -> tuple[dict | None, str | None]:
+    """(settings dict, error). Absent file -> ({}, None). Invalid JSON, a
+    non-object top level, or a non-object skillOverrides -> (None, reason):
+    callers FAIL CLOSED and never overwrite."""
+    path = root / SETTINGS_LOCAL_REL
+    if not path.is_file():
+        return {}, None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return None, f"{SETTINGS_LOCAL_REL} is not valid JSON ({exc.__class__.__name__}: {exc})"
+    if not isinstance(data, dict):
+        return None, f"{SETTINGS_LOCAL_REL} top level is not a JSON object"
+    so = data.get("skillOverrides")
+    if so is not None and not isinstance(so, dict):
+        return None, f"{SETTINGS_LOCAL_REL} skillOverrides is not a JSON object"
+    return data, None
+
+
+def skill_listing(root: Path, overrides: dict | None = None) -> dict:
+    """Estimated listing size for <root>/.claude/skills under `overrides`
+    (None -> read settings.json then settings.local.json, local wins).
+    Entry ≈ `name: text` (text capped at 1,536) when on; `name` when
+    name-only; nothing when user-invocable-only/off."""
+    if overrides is None:
+        overrides = {}
+        for rel in (Path(".claude") / "settings.json", SETTINGS_LOCAL_REL):
+            data = _read_json(root / rel)
+            if isinstance(data, dict) and isinstance(data.get("skillOverrides"), dict):
+                overrides.update(data["skillOverrides"])
+    entries: list[dict] = []
+    counts = {"on": 0, "name-only": 0, "hidden": 0}
+    total = 0
+    for name in present_skills(root):
+        text, parsed = _skill_listing_text(root / ".claude" / "skills" / name / "SKILL.md")
+        mode = str(overrides.get(name, "on"))
+        if mode not in SKILL_OVERRIDE_VALUES:
+            mode = "on"  # unknown values are treated as the default
+        if mode == "on":
+            chars = len(name) + 2 + min(len(text), LISTING_ENTRY_CAP) + 1
+            counts["on"] += 1
+        elif mode == "name-only":
+            chars = len(name) + 1
+            counts["name-only"] += 1
+        else:
+            chars = 0
+            counts["hidden"] += 1
+        total += chars
+        entries.append({"skill": name, "mode": mode, "chars": chars,
+                        "text_chars": len(text), "parsed": parsed,
+                        "truncated": len(text) > LISTING_ENTRY_CAP})
+    return {"skills": len(entries), "counts": counts, "chars": total,
+            "entries": entries, "budgets": listing_budgets()}
+
+
+def _fmt_k(n: int) -> str:
+    return f"{n / 1000:.1f}K"
+
+
+def fmt_listing_vs_budgets(chars: int) -> str:
+    b = listing_budgets()
+    return " · ".join(
+        f"{'OVER' if chars > v else 'within'} {lbl} (≈{_fmt_k(v)})" for lbl, v in b.items())
+
+
+def compute_skill_visibility(root: Path, profile: dict, packs: list[str] | None = None,
+                             extra_skills: list[str] | None = None) -> dict:
+    """skill -> "on" | "name-only" for every skill PRESENT in the project.
+    On: the profile's packs (+ `packs`, e.g. selected add-on packs) resolved
+    via wf-install's resolver, the profile's entry_skills, `extra_skills`
+    (add-on skills), bmad-help and every workflow-* skill. Everything else
+    name-only. Never "off". Skills not present are ignored."""
+    present = set(present_skills(root))
+    keep: set[str] = set(ALWAYS_ON_SKILLS) | {s for s in present if s.startswith("workflow-")}
+    want = list(profile.get("packs") or [])
+    for p in packs or []:
+        if p not in want:
+            want.append(p)
+    wi = _wf_install_mod()
+    if wi is None:
+        raise RuntimeError("cannot load the wf-install pack resolver")
+    try:
+        manifest = wi.load_manifest_map()
+    except wi.InstallError as exc:
+        raise RuntimeError(str(exc)) from exc
+    for p in want:
+        try:
+            keep.update(wi.resolve_pack_skills(p, manifest, present))
+        except wi.InstallError:
+            continue  # an unknown pack resolves to nothing (catalog check owns it)
+    for skills in (profile.get("entry_skills") or {}).values():
+        keep.update(str(s) for s in skills or [])
+    keep.update(extra_skills or [])
+    return {s: ("on" if s in keep else WF_OVERRIDE_VALUE) for s in sorted(present)}
+
+
+def merge_skill_overrides(settings: dict, desired: dict, managed_prev: list[str]
+                          ) -> tuple[dict, list[str], dict]:
+    """Merge wf's name-only entries into a settings dict. Returns (new
+    settings, new managed list, stats). Rules: every non-skillOverrides key
+    is preserved; an entry the USER set (not in managed_prev) is never
+    touched; a previously managed entry whose value the user changed is
+    relinquished (theirs now); managed entries no longer wanted are removed."""
+    out = json.loads(json.dumps(settings))  # deep copy, JSON-shaped
+    so = dict(out.get("skillOverrides") or {})
+    prev = set(managed_prev or [])
+    managed: list[str] = []
+    stats = {"added": 0, "kept": 0, "removed": 0, "user_kept": 0}
+    for name in sorted(prev):  # drop managed entries no longer wanted
+        if so.get(name) == WF_OVERRIDE_VALUE and desired.get(name) != WF_OVERRIDE_VALUE:
+            del so[name]
+            stats["removed"] += 1
+    for name, mode in sorted(desired.items()):
+        if mode != WF_OVERRIDE_VALUE:
+            continue
+        if name in so and name not in prev:
+            stats["user_kept"] += 1  # the user's own entry wins
+            continue
+        if name in prev and name in so and so[name] != WF_OVERRIDE_VALUE:
+            stats["user_kept"] += 1  # user changed our value -> theirs now
+            continue
+        stats["kept" if so.get(name) == WF_OVERRIDE_VALUE else "added"] += 1
+        so[name] = WF_OVERRIDE_VALUE
+        managed.append(name)
+    if so:
+        out["skillOverrides"] = so
+    else:
+        out.pop("skillOverrides", None)
+    return out, managed, stats
+
+
+def remove_skill_overrides(settings: dict, managed_prev: list[str]) -> tuple[dict, int]:
+    """Delete ONLY wf-managed entries still carrying wf's value."""
+    out = json.loads(json.dumps(settings))
+    so = dict(out.get("skillOverrides") or {})
+    n = 0
+    for name in managed_prev or []:
+        if so.get(name) == WF_OVERRIDE_VALUE:
+            del so[name]
+            n += 1
+    if so:
+        out["skillOverrides"] = so
+    else:
+        out.pop("skillOverrides", None)
+    return out, n
+
+
+def _write_settings_local(root: Path, settings: dict) -> None:
+    path = root / SETTINGS_LOCAL_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+
+
+def _prior_managed(prior: dict) -> list[str]:
+    so = prior.get("skill_overrides") if isinstance(prior.get("skill_overrides"), dict) else {}
+    return [str(s) for s in so.get("managed") or []]
+
+
+def plan_skill_overrides(root: Path, profile: dict, packs: list[str],
+                         extra_skills: list[str], prior: dict) -> dict:
+    """Pure: what the overrides step WOULD do, with before/after listing
+    estimates. Returns {"status": ok|fail-closed|empty, ...}."""
+    present = present_skills(root)
+    settings, err = read_settings_local(root)
+    before = skill_listing(root)
+    if err:
+        return {"status": "fail-closed", "error": err, "before": before["chars"]}
+    if not present:
+        return {"status": "empty", "before": 0, "after": 0}
+    try:
+        desired = compute_skill_visibility(root, profile, packs, extra_skills)
+    except RuntimeError as exc:  # resolver unavailable (e.g. plugin toolset)
+        return {"status": "fail-closed", "error": f"pack resolver unavailable ({exc})",
+                "before": before["chars"]}
+    merged, managed, stats = merge_skill_overrides(settings or {}, desired, _prior_managed(prior))
+    after = skill_listing(root, dict(merged.get("skillOverrides") or {}))
+    return {"status": "ok", "skills": len(present),
+            "on": sum(1 for v in desired.values() if v == "on"),
+            "name_only": sum(1 for v in desired.values() if v != "on"),
+            "managed": managed, "stats": stats,
+            "before": before["chars"], "after": after["chars"],
+            "changed": merged != (settings or {})}
+
+
+def apply_skill_overrides(root: Path, boot: dict, profile: dict, packs: list[str],
+                          extra_skills: list[str]) -> str:
+    """Execute the overrides step LIVE (after a same-run install). Records the
+    managed entries in boot['skill_overrides']. Returns a log line."""
+    prior = _read_prior_boot(root)
+    plan = plan_skill_overrides(root, profile, packs, extra_skills, prior)
+    if plan["status"] == "fail-closed":
+        return f"skill overrides FAIL-CLOSED — {plan['error']}; nothing written"
+    if plan["status"] == "empty":
+        return "skill overrides skipped — no skills present in .claude/skills"
+    settings, _ = read_settings_local(root)
+    desired = compute_skill_visibility(root, profile, packs, extra_skills)  # plan proved it loads
+    merged, managed, stats = merge_skill_overrides(settings or {}, desired, _prior_managed(prior))
+    if merged != (settings or {}):
+        _write_settings_local(root, merged)
+        verb = "written"
+    else:
+        verb = "unchanged"
+    boot["skill_overrides"] = {
+        "state": "on", "file": str(SETTINGS_LOCAL_REL), "value": WF_OVERRIDE_VALUE,
+        "profile": profile.get("id"), "managed": managed, "at": _now_iso()[:10]}
+    b = listing_budgets()
+    return (f"skill overrides {verb} in {SETTINGS_LOCAL_REL}: {plan['on']} on / "
+            f"{plan['name_only']} name-only ({len(managed)} wf-managed · "
+            f"+{stats['added']} −{stats['removed']} · {stats['user_kept']} of your entries kept) "
+            f"· listing ≈{_fmt_k(plan['before'])} → ≈{_fmt_k(plan['after'])} chars "
+            f"(est. budget ≈{_fmt_k(b['200K'])} @200K · ≈{_fmt_k(b['1M'])} @1M)")
+
+
+def disable_skill_overrides(root: Path, boot: dict) -> str:
+    """`--skill-overrides off`: delete ONLY wf-managed entries and record the
+    opt-out so a later --apply never re-adds them. Fails closed on bad JSON."""
+    prior = _read_prior_boot(root)
+    managed_prev = _prior_managed(prior)
+    settings, err = read_settings_local(root)
+    if err:
+        return f"skill overrides removal FAIL-CLOSED — {err}; nothing written"
+    out, n = remove_skill_overrides(settings or {}, managed_prev)
+    if out != (settings or {}):
+        _write_settings_local(root, out)
+    boot["skill_overrides"] = {"state": "off", "file": str(SETTINGS_LOCAL_REL),
+                               "managed": [], "at": _now_iso()[:10]}
+    return (f"skill overrides removed: {n} wf-managed entr{'y' if n == 1 else 'ies'} deleted "
+            f"from {SETTINGS_LOCAL_REL} (your own entries untouched); opt-out recorded "
+            "(re-enable with --skill-overrides on)")
+
+
+def render_skill_listing(root: Path) -> tuple[str, list[str]]:
+    """The read-only listing report (doctor check 45). Returns (text, warns)."""
+    lst = skill_listing(root)
+    b = lst["budgets"]
+    c = lst["counts"]
+    lines = [f"skill listing: {lst['skills']} skills in {root / '.claude' / 'skills'} "
+             f"({c['on']} on · {c['name-only']} name-only · {c['hidden']} hidden)",
+             f"  listing ≈ {lst['chars']:,} chars (estimate: name + description[+when_to_use], "
+             f"each capped at {LISTING_ENTRY_CAP:,})",
+             f"  budget (estimate: 1% × context × 4 chars/token): 200K ≈ {b['200K']:,} · "
+             f"1M ≈ {b['1M']:,}"]
+    warns: list[str] = []
+    if lst["chars"] > b["200K"]:
+        lines.append(f"  INFO: over the ~200K-context budget by ≈{lst['chars'] - b['200K']:,} chars — "
+                     "least-used skills lose their descriptions there; a project can demote "
+                     "out-of-profile skills to name-only with `wf start --apply --profile <id>` "
+                     "(skillOverrides in .claude/settings.local.json)")
+    if lst["chars"] > b["1M"]:
+        warns.append(f"skill listing ≈{lst['chars']:,} chars exceeds the estimated 1M-context "
+                     f"budget (≈{b['1M']:,}) — descriptions get dropped even at 1M; trim "
+                     "descriptions or demote skills (wf start skill overrides)")
+    trunc = [e["skill"] for e in lst["entries"] if e["truncated"]]
+    if trunc:
+        warns.append(f"{len(trunc)} skill description(s) exceed the {LISTING_ENTRY_CAP:,}-char "
+                     f"per-entry cap and are truncated: {', '.join(trunc[:8])}")
+    unparsed = [e["skill"] for e in lst["entries"] if not e["parsed"]]
+    if unparsed:
+        lines.append(f"  note: {len(unparsed)} SKILL.md frontmatter unparseable (counted with an "
+                     f"empty description): {', '.join(unparsed[:8])}")
+    for w in warns:
+        lines.append(f"  WARN: {w}")
+    if not warns:
+        lines.append("  within the 1M budget; no entry truncated")
+    return "\n".join(lines), warns
 
 
 # ── M3: creation mode — greenfield / takeover / satellite interview ─────────
@@ -1788,13 +2162,48 @@ def run_creation(root: Path, args, *, prompt_fn=input,
         sat = " + satellite path warnings" if inv in ("satellite", "partial") else ""
         steps.append(("block", f"append activation block (profile {profile_id} · "
                                f"posture {posture}{sat}) to CLAUDE.md"))
+    # Skill-listing visibility — same step as the adoption plan, after the
+    # install (computed LIVE at execution), never in observer, never after a
+    # recorded `--skill-overrides off`.
+    so_details: list[str] = []
+    prior_c = _read_prior_boot(root)
+    prior_so = prior_c.get("skill_overrides") if isinstance(prior_c.get("skill_overrides"), dict) else {}
+    do_so = (inv != "observer" and profile is not None
+             and (args.skill_overrides or prior_so.get("state") or "on") == "on")
+    if do_so:
+        sop = plan_skill_overrides(root, profile, packs, [], prior_c)
+        b = listing_budgets()
+        if sop["status"] == "fail-closed":
+            so_desc = (f"skill overrides in {SETTINGS_LOCAL_REL}: FAIL-CLOSED — "
+                       f"{sop['error']} (will not overwrite)")
+        elif sop["status"] == "ok" and not packs:
+            so_desc = (f"skill overrides in {SETTINGS_LOCAL_REL} (gitignored, merged): "
+                       f"{sop['on']} on · {sop['name_only']} name-only of {sop['skills']} present")
+        else:
+            so_desc = (f"skill overrides in {SETTINGS_LOCAL_REL} (gitignored, merged — your "
+                       "keys/entries kept): profile skills on, the rest name-only — "
+                       "computed live after the install")
+            if sop["status"] == "ok":
+                so_desc += (f" (now: {sop['on']} on · {sop['name_only']} name-only of "
+                            f"{sop['skills']} present)")
+        if sop["status"] == "ok":
+            so_details = [
+                f"listing ≈{_fmt_k(sop['before'])} → ≈{_fmt_k(sop['after'])} chars · before: "
+                f"{fmt_listing_vs_budgets(sop['before'])} · after: "
+                f"{fmt_listing_vs_budgets(sop['after'])}",
+                f"(estimate: budget ≈ 1% × context × 4 chars/token = ≈{_fmt_k(b['200K'])} @200K, "
+                f"≈{_fmt_k(b['1M'])} @1M · undo: wf start --skill-overrides off)"]
+        steps.append(("skill-overrides", so_desc))
     steps.append(("receipt", f"write _workflow/boot.json receipt (envelope {inv} confirmed "
                              f"· size {size} confirmed"
                              + (" · takeover_notes recorded" if takeover_notes else "") + ")"))
 
     print(f"\n  plan (scoped to envelope {inv}; nothing has been written):")
-    for i, (_, desc) in enumerate(steps, 1):
+    for i, (key, desc) in enumerate(steps, 1):
         print(f"    {i}. {desc}")
+        if key == "skill-overrides":
+            for d in so_details:
+                print(f"         {d}")
     if profile and inv != "observer":
         disc = list((profile.get("entry_skills") or {}).get("discover") or [])
         first = ("bmad-competitive-features" if "bmad-competitive-features" in disc
@@ -1822,7 +2231,8 @@ def run_creation(root: Path, args, *, prompt_fn=input,
     log, ok = _execute_creation(
         root, variant=variant, inv=inv, profile=profile, profile_id=profile_id,
         size=size, posture=posture, targets=targets, stack=stack, packs=packs,
-        takeover_notes=takeover_notes, force_block=args.force_block)
+        takeover_notes=takeover_notes, force_block=args.force_block,
+        skill_overrides=do_so)
     print("\n  applied:")
     for line in log:
         print(f"    {line}")
@@ -1833,7 +2243,8 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
                       profile_id: str | None, size: str, posture: str,
                       targets: str, stack: str | None, packs: list[str],
                       takeover_notes: dict | None,
-                      force_block: bool) -> tuple[list[str], bool]:
+                      force_block: bool,
+                      skill_overrides: bool = False) -> tuple[list[str], bool]:
     """Execute the confirmed creation plan by WRAPPING the existing tools
     (scaffold — greenfield variant + full envelope only — install, memory
     init, block, boot.json). Install runs BEFORE the block render so the
@@ -1888,6 +2299,13 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
             log.append(f"activation block {verb} in CLAUDE.md (posture {posture})")
             block_written = True
 
+    so_boot: dict = {}
+    if skill_overrides and profile is not None:
+        line = apply_skill_overrides(root, so_boot, profile, packs, [])
+        log.append(line)
+        if "FAIL-CLOSED" in line:
+            ok = False
+
     today = _now_iso()[:10]
     if installed:
         pk_entry: dict[str, object] = {
@@ -1911,6 +2329,8 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
                        "applied_at": today if block_written else None},
         "receipts": {"created": today, "creator": "wf start creation mode (M3)"},
     }
+    if so_boot.get("skill_overrides"):
+        receipt["skill_overrides"] = so_boot["skill_overrides"]
     if takeover_notes:
         receipt["takeover_notes"] = takeover_notes
     if stack:
@@ -2528,6 +2948,142 @@ def selftest() -> int:
         if any(root.iterdir()):
             problems.append("M3 interview: declining the run must write nothing")
 
+    # ── skill-listing visibility (skillOverrides in settings.local.json) ────
+    def _skill(root: Path, name: str, desc: str = "does a thing. Use when asked.") -> None:
+        _mk(root, f".claude/skills/{name}/SKILL.md",
+            f"---\nname: {name}\ndescription: '{desc}'\n---\n# {name}\n")
+
+    so_profile = {"id": "so-test", "packs": ["core", "bmm"],
+                  "entry_skills": {"anytime": ["bmad-investigate", "gds-gdd"]}}
+    with tempfile.TemporaryDirectory(prefix="wfstart-so-") as td:
+        root = Path(td)
+        for n in ("bmad-help", "workflow-cli", "bmad-prd", "bmad-dev-story",
+                  "gds-gdd", "gds-dev-story", "other-pack-skill", "bmad-cis-storytelling"):
+            _skill(root, n, "x" * (1600 if n == "other-pack-skill" else 40))
+        vis = compute_skill_visibility(root, so_profile)
+        want_on = {"bmad-help", "workflow-cli", "bmad-prd", "bmad-dev-story", "gds-gdd"}
+        got_on = {k for k, v in vis.items() if v == "on"}
+        if got_on != want_on or set(vis.values()) - {"on", "name-only"}:
+            problems.append(f"skill overrides: in-profile on / rest name-only wrong: {vis}")
+        if "bmad-investigate" in vis:
+            problems.append("skill overrides: a skill not present in the project must be ignored")
+        # merge preserving user keys + user entries
+        user = {"permissions": {"allow": ["Bash(ls)"]}, "model": "x",
+                "skillOverrides": {"gds-dev-story": "off", "bmad-prd": "user-invocable-only"}}
+        _mk(root, str(SETTINGS_LOCAL_REL), json.dumps(user))
+        boot_so: dict = {}
+        line = apply_skill_overrides(root, boot_so, so_profile, [], [])
+        got = _read_json(root / SETTINGS_LOCAL_REL) or {}
+        so = got.get("skillOverrides") or {}
+        if got.get("permissions") != user["permissions"] or got.get("model") != "x":
+            problems.append(f"skill overrides: merge dropped user keys: {got}")
+        if so.get("gds-dev-story") != "off" or so.get("bmad-prd") != "user-invocable-only":
+            problems.append(f"skill overrides: merge touched the user's own entries: {so}")
+        if so.get("other-pack-skill") != "name-only" or so.get("bmad-cis-storytelling") != "name-only" \
+                or "bmad-help" in so:
+            problems.append(f"skill overrides: expected name-only for out-of-profile only: {so}")
+        managed = (boot_so.get("skill_overrides") or {}).get("managed")
+        if managed != ["bmad-cis-storytelling", "other-pack-skill"]:
+            problems.append(f"skill overrides: managed set must be wf's own entries only: {managed}")
+        if "written" not in line or "listing ≈" not in line:
+            problems.append(f"skill overrides: apply log missing verb/estimate: {line}")
+        write_boot(root, {"schema": SCHEMA_VERSION, **boot_so})
+        # idempotent re-run: byte-identical, says unchanged
+        before_bytes = (root / SETTINGS_LOCAL_REL).read_bytes()
+        boot2: dict = {}
+        line2 = apply_skill_overrides(root, boot2, so_profile, [], [])
+        if (root / SETTINGS_LOCAL_REL).read_bytes() != before_bytes or "unchanged" not in line2:
+            problems.append(f"skill overrides: re-run not idempotent: {line2}")
+        # re-run with a wider profile: only wf's own entry for a now-in-profile skill goes
+        boot3: dict = {}
+        apply_skill_overrides(root, boot3, so_profile, ["cis"], [])
+        so3 = (_read_json(root / SETTINGS_LOCAL_REL) or {}).get("skillOverrides") or {}
+        if "bmad-cis-storytelling" in so3 or so3.get("other-pack-skill") != "name-only" \
+                or so3.get("gds-dev-story") != "off":
+            problems.append(f"skill overrides: re-run must update only wf-managed entries: {so3}")
+        write_boot(root, {"schema": SCHEMA_VERSION, **boot3})
+        # listing estimate honours overrides + flags the 1,536 truncation
+        lst = skill_listing(root)
+        if lst["counts"] != {"on": 5, "name-only": 1, "hidden": 2}:
+            problems.append(f"skill listing: overrides not honoured: {lst['counts']}")
+        _txt, warns = render_skill_listing(root)
+        if not any("truncated" in w and "other-pack-skill" in w for w in warns):
+            problems.append(f"skill listing: >1,536-char entry not WARNed: {warns}")
+        # removal deletes ONLY wf-managed entries and records the opt-out
+        boot4: dict = {}
+        msg = disable_skill_overrides(root, boot4)
+        got4 = _read_json(root / SETTINGS_LOCAL_REL) or {}
+        if got4.get("skillOverrides") != {"gds-dev-story": "off", "bmad-prd": "user-invocable-only"} \
+                or got4.get("permissions") != user["permissions"]:
+            problems.append(f"skill overrides: removal must delete only wf entries: {got4}")
+        if (boot4.get("skill_overrides") or {}).get("state") != "off" or "1 wf-managed" not in msg:
+            problems.append(f"skill overrides: removal not recorded: {boot4} / {msg}")
+        # invalid JSON fails closed (never overwritten)
+        _mk(root, str(SETTINGS_LOCAL_REL), "{not json,,")
+        bad_line = apply_skill_overrides(root, {}, so_profile, [], [])
+        bad_rm = disable_skill_overrides(root, {})
+        if (root / SETTINGS_LOCAL_REL).read_text(encoding="utf-8") != "{not json,," \
+                or "FAIL-CLOSED" not in bad_line or "FAIL-CLOSED" not in bad_rm:
+            problems.append(f"skill overrides: invalid JSON must fail closed: {bad_line} / {bad_rm}")
+
+    # plan integration: confirmed satellite brownfield shows the step with
+    # counts + before/after @200K/1M; --apply writes it; observer never does.
+    with tempfile.TemporaryDirectory(prefix="wfstart-soplan-") as td:
+        root = Path(td)
+        _fixture_brownfield(root)
+        _skill(root, "gds-gdd")
+        boot = scan(root)
+        enrich(boot, root, profile_arg="web-app", involvement_arg="observer")
+        if any(s["action"] == "skill-overrides" for s in boot["_plan"]["auto"]):
+            problems.append("skill overrides: observer envelope must not plan the step")
+        boot = scan(root)
+        enrich(boot, root, profile_arg="web-app", involvement_arg="satellite")
+        step = next((s for s in boot["_plan"]["auto"] if s["action"] == "skill-overrides"), None)
+        rep = render_report(boot, root)
+        if not step or "1 name-only of 3 present" not in step["desc"] \
+                or "200K" not in rep or "1M" not in rep or "→" not in rep:
+            problems.append(f"skill overrides: plan step missing counts/estimates: {step}")
+        apply_plan(root, boot, accept=[], force_block=True)
+        write_boot(root, boot)
+        so = (_read_json(root / SETTINGS_LOCAL_REL) or {}).get("skillOverrides")
+        if so != {"gds-gdd": "name-only"}:
+            problems.append(f"skill overrides: --apply did not write the step: {so}")
+        rec = (_read_json(root / BOOT_REL) or {}).get("skill_overrides") or {}
+        if rec.get("managed") != ["gds-gdd"]:
+            problems.append(f"skill overrides: receipt must record managed entries: {rec}")
+        boot = scan(root)  # receipt (incl. managed list) survives a rescan --write
+        write_boot(root, boot)
+        if ((_read_json(root / BOOT_REL) or {}).get("skill_overrides") or {}).get("managed") != ["gds-gdd"]:
+            problems.append("skill overrides: managed list lost on a rescan --write")
+
+    # creation mode plans + applies the skill-visibility step after install
+    # (pre-installed extra pack -> its skills name-only; profile skills on).
+    with tempfile.TemporaryDirectory(prefix="wfstart-socreate-") as td:
+        root = Path(td)
+        pre = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "wf-install.py"), "--out", td,
+             "--packs", "core,bmm,gds", "--targets", "claude"],
+            capture_output=True, text=True, timeout=300, cwd=str(REPO_ROOT))
+        r = _run_cli(["--dir", td, "--variant", "takeover", "--involvement", "full",
+                      "--profile", "game", "--size", "medium", "--yes"])
+        so = (_read_json(root / SETTINGS_LOCAL_REL) or {}).get("skillOverrides") or {}
+        rec = (_read_json(root / BOOT_REL) or {}).get("skill_overrides") or {}
+        if pre.returncode != 0 or r.returncode != 0:
+            problems.append(f"skill overrides (creation): run failed: {(r.stderr or r.stdout)[-300:]}")
+        if "skill overrides in .claude/settings.local.json" not in r.stdout or "@200K" not in r.stdout:
+            problems.append("skill overrides (creation): plan must show the step + estimates")
+        if not so or set(so.values()) != {"name-only"} or "bmad-prd" not in so \
+                or any(k.startswith("gds-") or k == "bmad-help" for k in so):
+            problems.append(f"skill overrides (creation): expected bmm name-only, game skills on: {sorted(so)[:5]}")
+        if rec.get("state") != "on" or sorted(rec.get("managed") or []) != sorted(so):
+            problems.append(f"skill overrides (creation): receipt managed list wrong: {rec.get('managed')}")
+        r2 = _run_cli(["--dir", td, "--skill-overrides", "off"])
+        rec2 = _read_json(root / BOOT_REL) or {}
+        if r2.returncode != 0 or (_read_json(root / SETTINGS_LOCAL_REL) or {}).get("skillOverrides") \
+                or (rec2.get("skill_overrides") or {}).get("state") != "off" \
+                or (rec2.get("activation") or {}).get("profile") != "game":
+            problems.append(f"skill overrides (creation): greenfield removal wrong: {r2.stdout[-200:]}")
+
     if problems:
         print("wf start selftest: FAIL")
         for p in problems:
@@ -2557,7 +3113,12 @@ def selftest() -> int:
         "takeover records takeover_notes, stamps civilian and never scaffolds, "
         "observer writes memory+receipt only, interactive interview asks "
         "involvement as question ZERO and no removed posture question, "
-        "declining writes nothing)"
+        "declining writes nothing. Skill listing: in-profile skills on / rest "
+        "name-only, absent skills ignored, merge keeps user keys+entries, "
+        "idempotent re-run, re-run updates only wf-managed entries, removal "
+        "deletes only wf entries, invalid JSON fails closed, plan shows "
+        "before/after @200K/1M, observer never plans it, creation mode "
+        "plans+applies it after install and greenfield removal keeps the receipt)"
     )
     return 0
 
@@ -2632,6 +3193,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--yes", action="store_true",
                     help="creation mode: accept the interview defaults and "
                     "execute the plan non-interactively")
+    ap.add_argument("--skill-overrides", dest="skill_overrides", choices=("on", "off"),
+                    help="skill-listing visibility step (default on): --apply keeps the "
+                    "profile's skills listed and writes `name-only` skillOverrides for the "
+                    "rest into .claude/settings.local.json (merged; your entries kept); "
+                    "`off` deletes ONLY wf-managed entries now and records the opt-out")
+    ap.add_argument("--skill-listing", dest="skill_listing", action="store_true",
+                    help="report the estimated skill-listing size of <dir>/.claude/skills "
+                    "vs the 200K/1M context budgets (read-only; doctor check 45)")
     ap.add_argument("--eval-corpus", nargs="?", const="-", metavar="PATH",
                     help="emit the invocation-rate eval corpus (JSONL) to "
                     "PATH or stdout; graded runs need bmad-eval-runner")
@@ -2661,6 +3230,11 @@ def main(argv: list[str]) -> int:
     if not root.is_dir():
         _die(f"not a directory: {root}")
 
+    if args.skill_listing:
+        text, _warns = render_skill_listing(root)
+        print(text)
+        return 0
+
     if args.eval_corpus is not None:
         rows = emit_eval_corpus(root)
         text = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
@@ -2689,13 +3263,30 @@ def main(argv: list[str]) -> int:
         enrich(boot, root, intent=args.intent, profile_arg=args.profile,
                addons_arg=addons_arg, size_arg=args.size,
                involvement_arg=args.involvement, packs_arg=packs_arg,
-               posture_arg=None)
+               posture_arg=None, skill_overrides_arg=args.skill_overrides)
+        if args.skill_overrides == "off":
+            # An explicit removal is its own consent (like --decline): only
+            # wf-managed entries are deleted; the opt-out is recorded.
+            apply_log.append(disable_skill_overrides(root, boot))
+            if not args.apply:
+                write_boot(root, boot)
         if args.apply:
-            apply_log = apply_plan(root, boot, accept=accept,
-                                   force_block=args.force_block)
+            apply_log += apply_plan(root, boot, accept=accept,
+                                    force_block=args.force_block)
             write_boot(root, boot)
         elif args.write or decline:
             write_boot(root, boot)
+    elif args.skill_overrides == "off" and not args.json:
+        # Greenfield (e.g. a fresh scaffold with no source yet): remove the
+        # wf-managed entries and record the opt-out on the EXISTING receipt.
+        prior = _read_prior_boot(root)
+        msg = disable_skill_overrides(root, prior)
+        if "FAIL-CLOSED" in msg:
+            print(f"wf start: {msg}")
+            return 1
+        write_boot(root, prior)
+        print(f"wf start: {msg}\n  receipt written: {BOOT_REL}")
+        return 0
     elif not args.json:
         # M3: greenfield -> creation mode (interview + envelope-scoped plan;
         # executes only on interactive consent, --yes, or --apply with an

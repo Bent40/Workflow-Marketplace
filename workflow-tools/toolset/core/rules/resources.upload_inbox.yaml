@@ -1,0 +1,22 @@
+id: resources.upload_inbox
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Files to or from the owner go to one known inbox per project, never into chat, with prefixed ids and a hash fingerprint file."
+short_form: "Files for/from the owner go to ONE known inbox per project, never into chat; ids carry a project prefix; a fingerprint file records hashes."
+full_text: |
+  Files for the owner, or from the owner, go to one known inbox location per
+  project — declared in the project's CLAUDE.md or memory (e.g. `inbox/` in the
+  repo, or the project's shared files folder) — never pasted into chat.
+
+  - File ids carry a project prefix (e.g. `acme-0042-...`), so a file is
+    traceable to its project when it travels.
+  - A fingerprint file in the inbox (e.g. `FINGERPRINTS.txt`: id, sha256, date,
+    direction) records the hash of every file in and out, so a later reader can
+    tell whether a file changed.

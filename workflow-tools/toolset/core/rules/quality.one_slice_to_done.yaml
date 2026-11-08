@@ -1,0 +1,18 @@
+id: quality.one_slice_to_done
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Perfect one vertical instance until it is plausible before scaling to breadth."
+short_form: "Perfect ONE vertical instance (end to end) until it is plausible before scaling to breadth."
+full_text: |
+  Take one vertical instance — one feature, one level, one entity type, one
+  pipeline run — end to end until it is plausible as finished work, before
+  building the other instances. Breadth built on an unproven slice multiplies its
+  defects. Complements design.spike_riskiest_operation (feasibility first) and
+  gating.right_size_process_to_project (how much process the slice gets).

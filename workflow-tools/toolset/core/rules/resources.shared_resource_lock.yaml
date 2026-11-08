@@ -1,0 +1,39 @@
+id: resources.shared_resource_lock
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Any resource two projects or threads can contend for has a lock: check, reserve with purpose and end time, release, never touch another's reservation."
+short_form: "Contended resource (GPU, shared machine, test server, CI minutes) → check the lock; book once for the honest length with purpose + end time; never extend over another's slot (pause at the next step instead); release when done; never touch another's booking or processes; every end time gets a scheduled action."
+full_text: |
+  Any resource that two projects or threads can contend for — a GPU, a shared
+  machine, a test server, a CI/Actions minutes budget, a rate-limited account —
+  has a lock:
+
+  - check the lock before use;
+  - book it once, for the honest length, stating the purpose and the end time
+    (and the share you need, e.g. VRAM, when the resource is shareable);
+  - never renew or extend over another project's booked slot. If the job runs
+    long, extend only into free time; otherwise pause at the next safe step when
+    another booking (or a standing window the owner declared) starts, and resume
+    after. A job that cannot pause starts only in a gap that fits it, with ~10%
+    margin;
+  - release it when done (early release is fine and expected);
+  - never touch, extend, or delete another project's reservation — ask its owner;
+  - stop only your own processes, by PID plus a command-line match specific to
+    your process — never by image name (`java`, `python`), which kills other
+    threads' runs;
+  - every booking's end time, and every promised yield time, gets a scheduled
+    action on the machine (orchestration.schedule_wakeup_for_timed_waits).
+
+  Toolset: `wf lock reserve <resource> --worker <project> --purpose … --until …
+  [--start …] [--amount N] [--exclusive]`, `extend`, `unreserve`, `status`,
+  `resources`. The registry is a folder outside any repo (`$WF_LOCK_REGISTRY`,
+  default `~/.wf/locks`), one JSON file per booking, in the same format as the
+  gpu-lock convention (`gpu_reserve.py`), so an existing gpu-lock folder can be
+  shared by both tools. Path leases inside one repo stay collab.shared_file_lock.

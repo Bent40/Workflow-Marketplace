@@ -1,0 +1,28 @@
+id: authority.resolve_ambiguity_by_cost
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Resolve ambiguity from context first; otherwise decide by cost and reversibility, and ask only as a multiple-choice question."
+short_form: "Ambiguity: resolve from context first. Truly unresolvable → ask as multiple choice (\"both\" is valid). Else cheap+reversible → do the best option and offer the alternative; expensive/irreversible → ask. Needless questions count against you."
+full_text: |
+  When a request or a finding can be read more than one way:
+
+  1. Resolve it from context first — the request, the repo, the decision log,
+     project memory, earlier messages. Most ambiguity dies here.
+  2. If it is genuinely unresolvable, ask as a multiple-choice question listing
+     the candidate readings. "Both" is a valid answer, so offer it where it fits.
+  3. Otherwise decide by cost and reversibility:
+     - cheap and reversible — do the best option, say which reading you took, and
+       offer the alternative in one line;
+     - expensive or irreversible — ask (shape: reports.decision_recommendation).
+
+  Needless questions count against the thread: every question costs the owner
+  attention and stalls the work. This refines the authority split in
+  authority.self_decide_reversible_details / authority.ask_before_high_impact_decisions
+  for the specific case of ambiguity.

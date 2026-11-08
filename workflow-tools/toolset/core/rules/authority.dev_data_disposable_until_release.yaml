@@ -1,0 +1,21 @@
+id: authority.dev_data_disposable_until_release
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Until the owner declares a release, development and test data is disposable; after it, treat it as precious."
+short_form: "Until the owner declares a release, dev/test data (worlds, saves, databases, fixtures) is disposable — wipe/regenerate freely; artifact-hygiene rules still apply. After a declared release, data is precious."
+full_text: |
+  A project in development has no live data until the owner declares a release.
+  Until then, development and test data — test worlds, saves, local databases,
+  fixtures, staging servers — is disposable: wipe or regenerate it freely when it
+  helps testing, without asking. Hygiene rules for the artifacts themselves still
+  apply (never delete shipped binaries or the instance itself; follow the
+  project's own safety notes). Record the phase in the project's CLAUDE.md or
+  memory, and re-check it when the owner announces a release; from then on, live
+  data falls under authority.ask_before_high_impact_decisions.

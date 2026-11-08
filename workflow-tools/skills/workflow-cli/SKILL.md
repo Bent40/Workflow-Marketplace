@@ -30,6 +30,7 @@ carry on without it. The tools need Python 3 and PyYAML (`pip install pyyaml`).
 | Context-tag bundles of paths for a task | `wf context list|show|pack` |
 | Split a story into small local-model task packets | `wf split-task <story.md>` |
 | Leases so parallel agents don't edit the same module | `wf lock claim|release|check|list` |
+| Reserve a shared resource (GPU, test server) across projects, with purpose + end time | `wf lock reserve <res> --worker --purpose --until`, `extend`, `unreserve`, `status`, `resources` |
 | Command-safety guardrails (speed bump, path freeze, budget) | `wf guard status|careful|freeze` |
 | Real-browser screenshot, snapshot or E2E flow with console/a11y checks | `wf browse setup` once, then `wf browse run <steps>` |
 | Prove tests have teeth by mutating code | `wf mutate <file.py> --test "<cmd>"` |

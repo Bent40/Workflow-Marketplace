@@ -5,6 +5,7 @@
 
 Stable operating rules — follow them at all times. Work one microtask at a time: see TASK.md for the packet contract and REVIEW.md for the review pass.
 
+- Silence = approval of your default ONLY if (a) you stated the default AND its deadline explicitly, (b) the deadline passed, (c) the action is reversible. Irreversible actions never proceed on silence.  <!-- rule:authority.proceed_on_silence_only_when_safe severity:critical -->
 - No deploy until review gates + DoD + honesty bars are green — for real, not faked.  <!-- rule:deploy.gates_green_before_deploy severity:critical -->
 - Inject deploy secrets via $ENV at deploy time; never commit them, never bake them into an image/tar.  <!-- rule:deploy.secrets_injected_at_deploy_time severity:critical -->
 - Don't ship with a known high/critical security issue in changed files.  <!-- rule:dod.no_known_high_severity_security severity:critical -->
@@ -14,6 +15,7 @@ Stable operating rules — follow them at all times. Work one microtask at a tim
 - No secrets or .env in the repo; .env.example only.  <!-- rule:secrets.no_committed_env severity:critical -->
 - Ask first before architecture/security/data/API/UX/destructive/irreversible decisions.  <!-- rule:authority.ask_before_high_impact_decisions severity:high -->
 - Main agent owns scope, verifies load-bearing claims, and produces the final report.  <!-- rule:authority.main_agent_owns_scope_and_final_report severity:high -->
+- Ambiguity: resolve from context first. Truly unresolvable → ask as multiple choice ("both" is valid). Else cheap+reversible → do the best option and offer the alternative; expensive/irreversible → ask. Needless questions count against you.  <!-- rule:authority.resolve_ambiguity_by_cost severity:high -->
 - Stop for scope expansion or product-intent calls — not because context is low.  <!-- rule:autonomy.stop_on_scope_or_product_intent severity:high -->
 - Non-mockable blocker → stop and ask; never guess, especially on security.  <!-- rule:blockers.non_mockable_escalate severity:high -->
 - Lease the module (or contended file) before editing; check for an overlapping claim first.  <!-- rule:collab.shared_file_lock severity:high -->
@@ -35,17 +37,24 @@ Stable operating rules — follow them at all times. Work one microtask at a tim
 - One objective per microtask; orchestrator owns decomposition and integration.  <!-- rule:local.decompose_into_microtasks severity:high -->
 - One objective per microtask — nothing bundled.  <!-- rule:local.one_objective_per_task severity:high -->
 - Orchestrator owns decomposition, integration, and final acceptance — not the local model.  <!-- rule:local.orchestrator_owns_integration severity:high -->
+- Broken or conflicting feature/dependency → fix it and keep it (patch, shim, compatible version pairing). Disable only when a fix is infeasible, and then list exactly what is lost.  <!-- rule:quality.fix_over_disable severity:high -->
+- Declare the project's PROTECTED metrics (never worse on ANY test set). Any rise anywhere → flag, re-test, roll back. Other error classes must fall in total, not just on the tuned set. Fix the mechanism, never the instance.  <!-- rule:quality.guarded_metrics severity:high -->
+- Acceptance data: produced from a brief by someone who did NOT build the thing, sealed (hash recorded), run ONCE, never read for causes or tuned on. Practice sets may be tuned on. No sealed set fits → an acceptance test the implementer did not write.  <!-- rule:quality.held_out_acceptance severity:high -->
+- Any measured result involving randomness (sampling, seeds, LLM judges, flaky timing) = mean over N runs with N and spread stated. A single-run number is not a result.  <!-- rule:quality.report_spread_not_points severity:high -->
 - Final handoff separates completed / validated / NOT validated / changed files / risks / deferred follow-ups / recommended next action.  <!-- rule:reports.final_handoff severity:high -->
 - Substantive replies use the standard frame: a `### <emoji> <TYPE> — <subject>` header + the four status markers; the "🔴 Action required (you)" line is ALWAYS present, stated "none" when there is nothing.  <!-- rule:reports.framing_standard severity:high -->
 - Verification-only report states what was checked · how (command/test/inspection) · result per claim · what could NOT be verified · confidence.  <!-- rule:reports.validation_summary severity:high -->
+- Contended resource (GPU, shared machine, test server, CI minutes) → check the lock; book once for the honest length with purpose + end time; never extend over another's slot (pause at the next step instead); release when done; never touch another's booking or processes; every end time gets a scheduled action.  <!-- rule:resources.shared_resource_lock severity:high -->
 - Meaningful changes need an independent review pass, not only self-review.  <!-- rule:review.require_independent_review_for_meaningful_changes severity:high -->
+- Reviews (human or AI, outside or the pipeline's own gates) are input: adopt what you believe is correct, push back in writing where you disagree, record both. Several opinions in the same direction at different strictness → prefer the stricter, unless it harms the end result.  <!-- rule:review.reviews_are_input severity:high -->
 - Always probe the baseline set — XSS, URL-scheme sanitization, SQLi/LIKE, traversal, validation, pagination, error leakage, response security headers; for agentic/LLM systems also probe prompt-injection, unrestricted tool use, exfiltration, and malicious tool/skill definitions.  <!-- rule:review.security_probe_baseline severity:high -->
-- Reviews disagree → the stricter verdict governs.  <!-- rule:review.stricter_review_wins severity:high -->
+- Reviews point the same way at different strictness → the stricter governs, unless it demonstrably harms the end result (argued in writing).  <!-- rule:review.stricter_review_wins severity:high -->
 - Validate user-facing input; don't trust it raw.  <!-- rule:rookie.no_missing_input_validation severity:high -->
 - Paginate/limit list endpoints; don't return unbounded result sets.  <!-- rule:rookie.no_unbounded_list_endpoint severity:high -->
 - Keep secrets/tokens out of localStorage and unflagged cookies.  <!-- rule:rookie.no_unsafe_browser_storage severity:high -->
 - Externalize env/deploy-specific values; named tested constants & public info are fine.  <!-- rule:secrets.config_via_env_not_hardcoded severity:high -->
 - Tests run on fixtures/fakes — never real credentials or production.  <!-- rule:secrets.tests_no_live_credentials severity:high -->
+- Until the owner declares a release, dev/test data (worlds, saves, databases, fixtures) is disposable — wipe/regenerate freely; artifact-hygiene rules still apply. After a declared release, data is precious.  <!-- rule:authority.dev_data_disposable_until_release severity:medium -->
 - Self-decide reversible in-scope details; record the choice.  <!-- rule:authority.self_decide_reversible_details severity:medium -->
 - Keep going while the work clearly advances the accepted objective.  <!-- rule:autonomy.continue_inside_approved_scope severity:medium -->
 - Mockable blocker → stub it visibly, keep going, track the follow-up.  <!-- rule:blockers.mockable_continue_tracked severity:medium -->
@@ -65,13 +74,19 @@ Stable operating rules — follow them at all times. Work one microtask at a tim
 - At the start of any non-trivial task, silently classify it (size/type/risk) and route — AUTO-DO the cheap reversible passes (recall learnings, right-size, pick passes), AUTO-OFFER the consequential ones in one line (boot/onboarding, architecture, security, data-model, competitive/PRD), and always honor an explicit on-demand pass. Offer, never impose; don't put ceremony on a throwaway.  <!-- rule:orchestration.ambient_task_router severity:medium -->
 - Spend the smallest process that covers the risk; budget the review fleet and build effort per size tier, and stop adding review passes once the risk is covered.  <!-- rule:orchestration.cost_governor severity:medium -->
 - Keep the main context lean — offload heavy work where the target supports it.  <!-- rule:orchestration.keep_main_context_lean severity:medium -->
+- Each new feature ships with a scripted pass/fail check in the project's test harness (a station, test, or flow) so later changes re-verify it automatically.  <!-- rule:quality.automated_check_per_feature severity:medium -->
+- A claim below high confidence that a decision rests on carries: WRONG IF (what falsifies it), HEDGE (cheapest action keeping the decision reversible), REVISIT WHEN (the event that settles it). Reversible → apply hedge, proceed, log. Irreversible/expensive → put it to the owner with those three lines.  <!-- rule:quality.confidence_with_hedge severity:medium -->
+- New behaviour that changes existing behaviour ships behind a switch; all switches off = the previous behaviour exactly. Record which flags make up the current default.  <!-- rule:quality.flag_every_default_change severity:medium -->
+- Perfect ONE vertical instance (end to end) until it is plausible before scaling to breadth.  <!-- rule:quality.one_slice_to_done severity:medium -->
 - Blocker escalation states the blocker · why it blocks progress · whether it is mockable/stubbable · attempted checks · recommended next step.  <!-- rule:reports.blocker_escalation severity:medium -->
 - Decision recommendation states the decision needed · viable options w/ pro-con each · recommendation + reason · whether self-decidable or needs user approval.  <!-- rule:reports.decision_recommendation severity:medium -->
+- Every request to the owner carries the file link or path it concerns — never make them look for it.  <!-- rule:reports.link_what_you_ask_about severity:medium -->
 - Long/multi-step/autonomous work → keep a live user-visible task list (enumerate steps up front, exactly one in-progress, flip each to done as you go) so the user can see how far along you are.  <!-- rule:reports.live_task_list_for_long_work severity:medium -->
-- Permission request states the action · why approval is needed · risk if approved · consequence if declined · recommended choice · safe default.  <!-- rule:reports.permission_request severity:medium -->
+- Permission request states the action · why approval is needed · risk if approved · consequence if declined · recommended choice · safe default + its deadline (irreversible → wait).  <!-- rule:reports.permission_request severity:medium -->
 - Progress update states current phase · what changed since last update · what is being checked next · any known blocker or risk.  <!-- rule:reports.progress_update severity:medium -->
 - Scope-change warning states what is outside the accepted scope · why · impact (effort/risk/affected work) · options (proceed-expanded vs stop) · recommendation.  <!-- rule:reports.scope_change_warning severity:medium -->
 - Pick the right report TYPE for the reply: Status · Action-Required · Decision · Validation · Handoff · Progress/Ledger · Blocker · Permission · Scope-Change — each routed to its reports.* content contract, all under reports.framing_standard.  <!-- rule:reports.types_taxonomy severity:medium -->
+- Files for/from the owner go to ONE known inbox per project, never into chat; ids carry a project prefix; a fingerprint file records hashes.  <!-- rule:resources.upload_inbox severity:medium -->
 - Give each finding a 0-100 confidence + change-only scope; filter low-confidence noise — EXCEPT security/honesty bars, which are never suppressed (allowlist, not denylist).  <!-- rule:review.confidence_scored_findings severity:medium -->
 - Report each finding as Finding/Severity/Repro/Evidence/Root-cause/Fix/Regression-test/fail-before-pass-after; the affected suite must also pass before AND after (no silent regression); then sweep for sibling instances and prefer a durable detector over a one-off test.  <!-- rule:review.finding_protocol severity:medium -->
 - Async work needs loading, empty, and error handling — not just the happy path.  <!-- rule:rookie.no_missing_error_state severity:medium -->

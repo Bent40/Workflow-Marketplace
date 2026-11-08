@@ -1,0 +1,26 @@
+id: quality.guarded_metrics
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Each project declares protected metrics that may never get worse on any test set; any rise triggers flag, re-test, roll back."
+short_form: "Declare the project's PROTECTED metrics (never worse on ANY test set). Any rise anywhere → flag, re-test, roll back. Other error classes must fall in total, not just on the tuned set. Fix the mechanism, never the instance."
+full_text: |
+  Every project declares the metrics that may never get worse on any test set —
+  the "protected" class (e.g. crashes, data loss, security failures, a named
+  error class). Record them in the project's CLAUDE.md or decision log.
+
+  - Any rise in a protected metric, on any test set, triggers: flag it, re-test
+    to confirm, roll back the change that caused it.
+  - Other error classes must fall in TOTAL across the sets, not just on the set
+    that was tuned on; a gain on the tuned set paid for elsewhere is not a gain.
+  - Fix the mechanism, never the instance: a special case that makes one example
+    pass is not a fix (review.finding_protocol's durable-detector clause).
+
+  A project with no measured metrics declares its protected class as the
+  behaviours its test suite guards (PASS_TO_PASS in review.finding_protocol).

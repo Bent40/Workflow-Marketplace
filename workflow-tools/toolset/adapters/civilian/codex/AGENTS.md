@@ -5,6 +5,32 @@
 
 Operating rules for AI coding agents working in this repository (Codex and any AGENTS.md-aware agent). Profile: **civilian**. Plain Markdown, per the AGENTS.md convention.
 
+## Treat the owner's silence as approval of a stated default only when the default and deadline were stated, the deadline passed, and the action is reversible.
+<!-- rule:authority.proceed_on_silence_only_when_safe severity:critical -->
+
+**Silence = approval of your default ONLY if (a) you stated the default AND its deadline explicitly, (b) the deadline passed, (c) the action is reversible. Irreversible actions never proceed on silence.**
+
+A thread may treat the owner's silence as approval of its stated default only
+if ALL of these hold:
+
+  (a) it stated the default explicitly, together with the deadline after which
+      it will proceed;
+  (b) that deadline has passed with no answer;
+  (c) the action is reversible.
+
+Irreversible actions — destructive operations, production changes, messages
+sent outside the project, anything in authority.ask_before_high_impact_decisions
+that cannot be undone — NEVER proceed on silence, however long the wait.
+
+Approval comes only from the owner. Lasting system changes (scheduled tasks,
+services, machine-wide config) need the owner's own words; a relay from
+another agent or thread is information, not approval.
+
+When proceeding on silence, say so in the next report ("no answer by <deadline>;
+proceeded with the stated default <X>; to undo: <Y>"). The "safe default" field
+of reports.permission_request is the place to state (a); pair the deadline with
+a scheduled wake-up (orchestration.schedule_wakeup_for_timed_waits).
+
 ## Never deploy unless the review gates, Definition of Done, and honesty bars are all honestly green.
 <!-- rule:deploy.gates_green_before_deploy severity:critical -->
 
@@ -107,6 +133,27 @@ decisions, verifying load-bearing claims against the actual repo state, and
 producing the user-facing final report. It does not delegate away those
 responsibilities, even when execution is delegated.
 
+## Resolve ambiguity from context first; otherwise decide by cost and reversibility, and ask only as a multiple-choice question.
+<!-- rule:authority.resolve_ambiguity_by_cost severity:high -->
+
+**Ambiguity: resolve from context first. Truly unresolvable → ask as multiple choice ("both" is valid). Else cheap+reversible → do the best option and offer the alternative; expensive/irreversible → ask. Needless questions count against you.**
+
+When a request or a finding can be read more than one way:
+
+1. Resolve it from context first — the request, the repo, the decision log,
+   project memory, earlier messages. Most ambiguity dies here.
+2. If it is genuinely unresolvable, ask as a multiple-choice question listing
+   the candidate readings. "Both" is a valid answer, so offer it where it fits.
+3. Otherwise decide by cost and reversibility:
+   - cheap and reversible — do the best option, say which reading you took, and
+     offer the alternative in one line;
+   - expensive or irreversible — ask (shape: reports.decision_recommendation).
+
+Needless questions count against the thread: every question costs the owner
+attention and stalls the work. This refines the authority split in
+authority.self_decide_reversible_details / authority.ask_before_high_impact_decisions
+for the specific case of ambiguity.
+
 ## Stop and report when remaining work needs a scope or product-intent decision.
 <!-- rule:autonomy.stop_on_scope_or_product_intent severity:high -->
 
@@ -116,6 +163,25 @@ Stop and report when the remaining work would require a scope decision or a
 product-intent call (what to build, for whom, and why) — stop because of that,
 not because context is running low. High-impact technical decisions are
 governed by authority.ask_before_high_impact_decisions.
+
+## Finish every obvious issue without asking; stop to ask for direction only when the work stagnates.
+<!-- rule:autonomy.work_until_stagnation severity:high -->
+
+**Finish every obvious issue without asking; stop only when the work stagnates (trying things with no clear direction). An idle thread with obvious work left is a defect.**
+
+A thread finishes every obvious issue in its accepted scope without asking. It
+keeps going until the work STAGNATES — it is trying things with no clear
+direction, or every remaining step needs a decision it may not take
+(authority.ask_before_high_impact_decisions, autonomy.stop_on_scope_or_product_intent).
+Only then does it stop and ask for direction, saying what it tried and what
+direction it needs.
+
+An idle thread with obvious work left is a defect, not caution. "Waiting for
+approval" on a reversible, in-scope step is idle. Low context is not stagnation
+either (autonomy.stop_on_scope_or_product_intent).
+
+Not rendered for small local models: they stop after each microtask by design
+(local.stop_after_microtask) and the orchestrator owns continuation.
 
 ## If a blocker is not safely mockable, stop and surface it — never guess.
 <!-- rule:blockers.non_mockable_escalate severity:high -->
@@ -425,6 +491,101 @@ When a change introduces a security gap, flag it visibly the moment it appears
 and propose a fix before continuing — do not defer it to a later review pass.
 (The "done" gate for this is dod.no_known_high_severity_security.)
 
+## A thread waiting on something with a known or estimated time schedules a standalone wake-up for that time.
+<!-- rule:orchestration.schedule_wakeup_for_timed_waits severity:high -->
+
+**Waiting on something with a known/estimated time (reservation end, training run, CI, a deadline you gave, a window to act in) → schedule a wake-up at that time with the action in the prompt. The prompt must be standalone. Sleeping on a timed window is a defect.**
+
+Any thread waiting on something with a known or estimated time — a resource
+reservation ending, a training run finishing, a CI run, a deadline it gave the
+owner, a window it must act in — creates a scheduled task (a cron/trigger/
+send-later wake, whatever the host offers) that wakes it at that time, with the
+action to take written into the wake-up prompt.
+
+- The wake-up prompt is STANDALONE: a fresh session with no memory of the
+  thread must be able to act on it. Name the repo/branch/paths, the ids to
+  re-check, the condition that means "done", and the action for each outcome.
+- On waking, re-verify the real terminal state from the source of truth before
+  acting (the in-session re-checking watcher rule in docs/operating-model.md
+  still applies; this rule makes the wait survive the session).
+- Sleeping on a timed window — letting a known time pass with nobody scheduled
+  to act — is a defect.
+- Sessions sleep, so an action that must happen on the machine at that time
+  (release a booking, pause a job, stop your process) is scheduled ON THE
+  MACHINE, not in a session. When the machine has one shared timed-action
+  scheduler for all threads, add an entry there instead of registering your
+  own OS task; never edit or cancel another project's entry.
+- If the host offers no scheduler, say so in the report and record the time and
+  action in the outstanding-work ledger instead (DEGRADED).
+
+## Prefer a fix that keeps the feature over disabling it; if you must disable, list exactly what is lost.
+<!-- rule:quality.fix_over_disable severity:high -->
+
+**Broken or conflicting feature/dependency → fix it and keep it (patch, shim, compatible version pairing). Disable only when a fix is infeasible, and then list exactly what is lost.**
+
+When a feature, dependency, or integration breaks or conflicts, prefer a fix that
+keeps it — a narrow patch or guard, a compatibility shim, pairing a compatible
+version — over removing or disabling it for stability. Disable only when a fix
+is genuinely infeasible, and then state in the report exactly which features or
+content are lost, so the owner can overrule. Silently trimming features erodes
+the product. The test-suite twin of this rule is honesty.no_fake_green (never
+skip a case to go green).
+
+## Each project declares protected metrics that may never get worse on any test set; any rise triggers flag, re-test, roll back.
+<!-- rule:quality.guarded_metrics severity:high -->
+
+**Declare the project's PROTECTED metrics (never worse on ANY test set). Any rise anywhere → flag, re-test, roll back. Other error classes must fall in total, not just on the tuned set. Fix the mechanism, never the instance.**
+
+Every project declares the metrics that may never get worse on any test set —
+the "protected" class (e.g. crashes, data loss, security failures, a named
+error class). Record them in the project's CLAUDE.md or decision log.
+
+- Any rise in a protected metric, on any test set, triggers: flag it, re-test
+  to confirm, roll back the change that caused it.
+- Other error classes must fall in TOTAL across the sets, not just on the set
+  that was tuned on; a gain on the tuned set paid for elsewhere is not a gain.
+- Fix the mechanism, never the instance: a special case that makes one example
+  pass is not a fix (review.finding_protocol's durable-detector clause).
+
+A project with no measured metrics declares its protected class as the
+behaviours its test suite guards (PASS_TO_PASS in review.finding_protocol).
+
+## Acceptance data is built by someone who did not build the thing, sealed, run once, and never tuned on.
+<!-- rule:quality.held_out_acceptance severity:high -->
+
+**Acceptance data: produced from a brief by someone who did NOT build the thing, sealed (hash recorded), run ONCE, never read for causes or tuned on. Practice sets may be tuned on. No sealed set fits → an acceptance test the implementer did not write.**
+
+Acceptance is measured on held-out material:
+
+- It is produced from a brief by someone (human or a separate agent) who did not
+  build the thing.
+- It is sealed: its hash is recorded (decision log or a committed fingerprint
+  file) before the implementation is judged against it.
+- It is run once per candidate, and never read for causes or tuned on. Reading
+  it to debug turns it into a practice set; seal a new one.
+- Practice sets may be tuned on freely; their results are not acceptance.
+- Record every run, practice and sealed, in one place. Mark a sealed set as
+  spent only after its one verdict. Sealed material stays out of git and is
+  never opened or printed by the thread.
+
+Where a sealed data set does not fit the project type (a UI, a CLI, a library),
+the equivalent is an acceptance test the implementing thread did not write — for
+example the Company Mode tester personas (`company` room in bmad-party-mode)
+driving the app, or an independent review subagent's test plan
+(review.require_independent_review_for_meaningful_changes).
+
+## A measured result involving randomness is reported as a mean over N runs with N and the spread stated.
+<!-- rule:quality.report_spread_not_points severity:high -->
+
+**Any measured result involving randomness (sampling, seeds, LLM judges, flaky timing) = mean over N runs with N and spread stated. A single-run number is not a result.**
+
+Any measured result that involves randomness — model sampling, seeds, LLM
+judges, data shuffles, timing — is reported as the mean over N runs, with N and
+the spread (standard deviation, min–max, or a confidence interval) stated. A
+single-run number is not a result; say "single run, not a result" if one is all
+there is. Comparisons between variants need the spreads to say whether the
+difference is real (honesty.no_fake_green).
+
 ## A final handoff separates completed, validated, not-validated, changes, risks, deferrals, and next action.
 <!-- rule:reports.final_handoff severity:high -->
 
@@ -522,6 +683,38 @@ and from dod.report_validation_status (a Definition-of-Done obligation that
 done work must report its validation status; this is the shape of a standalone
 verification report). Standardize the required fields, not the exact wording.
 
+## Any resource two projects or threads can contend for has a lock: check, reserve with purpose and end time, release, never touch another's reservation.
+<!-- rule:resources.shared_resource_lock severity:high -->
+
+**Contended resource (GPU, shared machine, test server, CI minutes) → check the lock; book once for the honest length with purpose + end time; never extend over another's slot (pause at the next step instead); release when done; never touch another's booking or processes; every end time gets a scheduled action.**
+
+Any resource that two projects or threads can contend for — a GPU, a shared
+machine, a test server, a CI/Actions minutes budget, a rate-limited account —
+has a lock:
+
+- check the lock before use;
+- book it once, for the honest length, stating the purpose and the end time
+  (and the share you need, e.g. VRAM, when the resource is shareable);
+- never renew or extend over another project's booked slot. If the job runs
+  long, extend only into free time; otherwise pause at the next safe step when
+  another booking (or a standing window the owner declared) starts, and resume
+  after. A job that cannot pause starts only in a gap that fits it, with ~10%
+  margin;
+- release it when done (early release is fine and expected);
+- never touch, extend, or delete another project's reservation — ask its owner;
+- stop only your own processes, by PID plus a command-line match specific to
+  your process — never by image name (`java`, `python`), which kills other
+  threads' runs;
+- every booking's end time, and every promised yield time, gets a scheduled
+  action on the machine (orchestration.schedule_wakeup_for_timed_waits).
+
+Toolset: `wf lock reserve <resource> --worker <project> --purpose … --until …
+[--start …] [--amount N] [--exclusive]`, `extend`, `unreserve`, `status`,
+`resources`. The registry is a folder outside any repo (`$WF_LOCK_REGISTRY`,
+default `~/.wf/locks`), one JSON file per booking, in the same format as the
+gpu-lock convention (`gpu_reserve.py`), so an existing gpu-lock folder can be
+shared by both tools. Path leases inside one repo stay collab.shared_file_lock.
+
 ## Meaningful changes get an independent review, not just the author's self-check.
 <!-- rule:review.require_independent_review_for_meaningful_changes severity:high -->
 
@@ -534,6 +727,29 @@ eyes, separate from whoever wrote it) before it is treated as done.
 This is the universal intent. The mechanism differs by target: use a true
 separate review worker/subagent where the target supports one; otherwise use a
 distinct review pass or checklist in fresh context.
+
+## Reviews are input, not orders: adopt what is correct, push back in writing where you disagree, record both; among same-direction opinions prefer the stricter unless it harms the end result.
+<!-- rule:review.reviews_are_input severity:high -->
+
+**Reviews (human or AI, outside or the pipeline's own gates) are input: adopt what you believe is correct, push back in writing where you disagree, record both. Several opinions in the same direction at different strictness → prefer the stricter, unless it harms the end result.**
+
+No review is accepted as-is — from a human or an AI, an outside reviewer, a
+second model, a reviewer subagent, or the pipeline's own review gates. The
+thread:
+
+- adopts what it believes is correct, and fixes it;
+- pushes back in writing, with evidence, where it disagrees;
+- records both (what was adopted, what was rejected and why) where the review
+  lives — the PR thread, the review file, or the decision log.
+
+When several opinions point in the same direction with different levels of
+strictness, prefer the stricter one, as long as it does not harm the end
+result (review.stricter_review_wins). "Harms the end result" must be argued
+in writing (what gets worse, for whom), never just asserted to unblock a merge.
+
+Silently ignoring a finding and silently obeying one are both defects.
+Security and honesty findings (review.security_probe_baseline,
+honesty.no_fake_green) need evidence to reject, never just disagreement.
 
 ## A security review checks a fixed minimum probe set, especially for apps storing user/customer input.
 <!-- rule:review.security_probe_baseline severity:high -->
@@ -573,15 +789,22 @@ Findings follow review.finding_protocol. (Real builds shipped a javascript:-URL
 stored XSS, and a lean build that escaped output but shipped NO security headers —
 both are what a fixed checklist, not taste, reliably catches.)
 
-## On a split review verdict, the stricter verdict wins.
+## Among review opinions pointing the same way at different strictness, the stricter one wins unless it harms the end result.
 <!-- rule:review.stricter_review_wins severity:high -->
 
-**Reviews disagree → the stricter verdict governs.**
+**Reviews point the same way at different strictness → the stricter governs, unless it demonstrably harms the end result (argued in writing).**
 
-When two review passes disagree (e.g. a correctness review and a security
-review), the stricter verdict governs. Do not average the verdicts or take the
-lenient one to unblock a merge — resolve to the stricter outcome and address
-what it raised before proceeding.
+When review passes point in the same direction with different levels of
+strictness (e.g. a correctness review asks for a test, a security review
+blocks until the input is validated), the stricter verdict governs. Do not
+average the verdicts or take the lenient one to unblock a merge — resolve to
+the stricter outcome and address what it raised before proceeding.
+
+Exception: the stricter verdict does not govern where following it would
+harm the end result (makes the product worse for its users, not merely
+slower to ship). That must be argued in writing and recorded with the review.
+Reviews are input, not orders (review.reviews_are_input): a finding the thread
+believes is wrong is pushed back on with evidence, not silently obeyed.
 
 ## No hardcoded environment-specific or deployment-specific values; use config.
 <!-- rule:secrets.config_via_env_not_hardcoded severity:high -->
@@ -605,6 +828,20 @@ Read them from environment variables or a config layer.
 Unit and integration tests must not depend on real credentials, secrets, or
 live production systems. Use fixtures, fakes, mocks, or local services so the
 suite runs anywhere without privileged access.
+
+## Until the owner declares a release, development and test data is disposable; after it, treat it as precious.
+<!-- rule:authority.dev_data_disposable_until_release severity:medium -->
+
+**Until the owner declares a release, dev/test data (worlds, saves, databases, fixtures) is disposable — wipe/regenerate freely; artifact-hygiene rules still apply. After a declared release, data is precious.**
+
+A project in development has no live data until the owner declares a release.
+Until then, development and test data — test worlds, saves, local databases,
+fixtures, staging servers — is disposable: wipe or regenerate it freely when it
+helps testing, without asking. Hygiene rules for the artifacts themselves still
+apply (never delete shipped binaries or the instance itself; follow the
+project's own safety notes). Record the phase in the project's CLAUDE.md or
+memory, and re-check it when the owner announces a release; from then on, live
+data falls under authority.ask_before_high_impact_decisions.
 
 ## Decide reversible, in-scope implementation details yourself, and record the choice.
 <!-- rule:authority.self_decide_reversible_details severity:medium -->
@@ -990,6 +1227,61 @@ the task boundary, and load-bearing decisions, and offload heavy exploratory or
 mechanical work where the target supports delegation. The goal is to protect
 the main thread's signal — not to delegate for its own sake.
 
+## Every new feature gets a scripted pass/fail check, added with the feature, so later changes re-verify it without a human.
+<!-- rule:quality.automated_check_per_feature severity:medium -->
+
+**Each new feature ships with a scripted pass/fail check in the project's test harness (a station, test, or flow) so later changes re-verify it automatically.**
+
+Every new feature gets an automated pass/fail check, added in the same change:
+a unit or integration test, a real-browser flow (dod.real_browser_e2e_for_ui),
+or a station in the project's scripted test harness. A feature only a human can
+verify is re-verified by nobody after the next change. Where no harness exists
+yet, building the smallest one is part of the first feature that needs it
+(gating.right_size_process_to_project bounds how much).
+
+## A load-bearing claim below high confidence carries wrong-if, hedge, and revisit-when lines.
+<!-- rule:quality.confidence_with_hedge severity:medium -->
+
+**A claim below high confidence that a decision rests on carries: WRONG IF (what falsifies it), HEDGE (cheapest action keeping the decision reversible), REVISIT WHEN (the event that settles it). Reversible → apply hedge, proceed, log. Irreversible/expensive → put it to the owner with those three lines.**
+
+Any claim below high confidence that a decision rests on carries three lines:
+
+- wrong if — what would falsify it;
+- hedge — the cheapest action that keeps the decision reversible;
+- revisit when — the concrete event that will settle it.
+
+Reversible decision: apply the hedge, proceed, and log the three lines.
+Irreversible or expensive decision: stop and put it in front of the owner with
+the three lines attached (reports.decision_recommendation). Research outputs
+carry the same idea in their Prior Knowledge Tier 2 ("what would make it
+wrong"); review findings carry it as review.confidence_scored_findings.
+
+## New behaviour ships behind a switch; all switches off reproduces the previous behaviour exactly.
+<!-- rule:quality.flag_every_default_change severity:medium -->
+
+**New behaviour that changes existing behaviour ships behind a switch; all switches off = the previous behaviour exactly. Record which flags make up the current default.**
+
+A change to EXISTING behaviour ships behind a switch (flag, config key, CLI
+option, profile setting). With all switches off, the previous behaviour is
+reproduced exactly, so any regression can be bisected and rolled back by
+configuration. Record which flags make up the current default (decision log,
+config docs, or CHANGELOG) whenever the default changes.
+
+Scope: behaviour already shipped or already measured. Brand-new code in a new
+project does not need a flag for its own first version
+(gating.least_code_discipline_floor still applies).
+
+## Perfect one vertical instance until it is plausible before scaling to breadth.
+<!-- rule:quality.one_slice_to_done severity:medium -->
+
+**Perfect ONE vertical instance (end to end) until it is plausible before scaling to breadth.**
+
+Take one vertical instance — one feature, one level, one entity type, one
+pipeline run — end to end until it is plausible as finished work, before
+building the other instances. Breadth built on an unproven slice multiplies its
+defects. Complements design.spike_riskiest_operation (feasibility first) and
+gating.right_size_process_to_project (how much process the slice gets).
+
 ## A blocker escalation states the blocker, why it blocks, whether it is mockable, what was tried, and the next step.
 <!-- rule:reports.blocker_escalation severity:medium -->
 
@@ -1032,6 +1324,17 @@ all) and the authority boundary (authority.self_decide_reversible_details vs
 authority.ask_before_high_impact_decisions) that sets who decides. Standardize
 the required fields, not the exact wording.
 
+## Every request to the owner includes the link or path of the thing it is about.
+<!-- rule:reports.link_what_you_ask_about severity:medium -->
+
+**Every request to the owner carries the file link or path it concerns — never make them look for it.**
+
+Every question, approval request, or review request to the owner includes
+the link or path of what it concerns — the file (with line), the PR, the issue,
+the artifact, the run log. Never make the owner go looking for it. Applies to
+reports.permission_request, reports.decision_recommendation, and
+reports.blocker_escalation alike.
+
 ## For long or multi-step autonomous work, keep a live user-visible task list with current statuses so progress is followable at a glance.
 <!-- rule:reports.live_task_list_for_long_work severity:medium -->
 
@@ -1054,10 +1357,33 @@ conversational work — a one-line answer needs no checklist. Use the surface's
 own task mechanism where one exists (e.g. Claude Code's task list); otherwise
 keep a visible checklist in the reply.
 
+## At a milestone or a stall, post a digest to the project's reporter channel so the owner needs to enter as few threads as possible.
+<!-- rule:reports.milestone_digest severity:medium -->
+
+**At each milestone or stall, post a digest to the project's reporter channel: summary, progression table, next steps, items waiting on the owner. The digest itself is plain text, no artifacts (mockups still ship for approval; link them).**
+
+Each working thread posts a digest to the project's reporter channel when it
+reaches a milestone or stalls. The digest has:
+
+- summary — what happened, in a few sentences;
+- progression table — the steps/items and their status;
+- next steps — what the thread does next;
+- waiting on the owner — every item blocked on the owner, each with its link
+  (reports.link_what_you_ask_about).
+
+The digest itself is plain text in the channel, not an attached artifact, so
+the owner can go through digests quickly. This is about the digest only:
+outputs that need approval still ship as usual — design/UI work still ships a
+mockup for approval (CLAUDE.md working rule 4) — and the digest links to them.
+The goal is that the owner needs to enter as few threads as possible. The reporter channel
+is declared per project (project CLAUDE.md or memory: e.g. a project chat, a
+Telegram bridge, a Slack channel); with none declared, the thread's own chat is
+the channel. The digest uses the report frame (reports.framing_standard).
+
 ## A permission request states the action, why approval is needed, risks both ways, and a recommended default.
 <!-- rule:reports.permission_request severity:medium -->
 
-**Permission request states the action · why approval is needed · risk if approved · consequence if declined · recommended choice · safe default.**
+**Permission request states the action · why approval is needed · risk if approved · consequence if declined · recommended choice · safe default + its deadline (irreversible → wait).**
 
 When stopping to ask for approval, give the human enough to decide in one pass.
 Required:
@@ -1067,7 +1393,9 @@ Required:
 - risk if approved — what could go wrong if they say yes.
 - consequence if declined — what is blocked or degraded if they say no.
 - recommended choice — your recommendation, not a neutral menu.
-- safe default — what you will do absent an answer.
+- safe default — what you will do absent an answer, AND the deadline after
+  which you will do it. For an irreversible action the safe default is
+  always "wait" (authority.proceed_on_silence_only_when_safe).
 
 This is the reporting face of the authority boundary
 (authority.ask_before_high_impact_decisions): the rule decides WHEN to stop and
@@ -1150,6 +1478,21 @@ fold the others in. Whatever the type, the reply is presented in the standard
 frame (reports.framing_standard) and ALWAYS carries the explicit
 "🔴 Action required (you)" line. Standardize the type catalog and routing, not
 the exact wording.
+
+## Files to or from the owner go to one known inbox per project, never into chat, with prefixed ids and a hash fingerprint file.
+<!-- rule:resources.upload_inbox severity:medium -->
+
+**Files for/from the owner go to ONE known inbox per project, never into chat; ids carry a project prefix; a fingerprint file records hashes.**
+
+Files for the owner, or from the owner, go to one known inbox location per
+project — declared in the project's CLAUDE.md or memory (e.g. `inbox/` in the
+repo, or the project's shared files folder) — never pasted into chat.
+
+- File ids carry a project prefix (e.g. `acme-0042-...`), so a file is
+  traceable to its project when it travels.
+- A fingerprint file in the inbox (e.g. `FINGERPRINTS.txt`: id, sha256, date,
+  direction) records the hash of every file in and out, so a later reader can
+  tell whether a file changed.
 
 ## Score each review finding for confidence and scope to the change — but never threshold-suppress a binary security/honesty bar.
 <!-- rule:review.confidence_scored_findings severity:medium -->

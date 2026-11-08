@@ -1,0 +1,30 @@
+id: review.reviews_are_input
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Reviews are input, not orders: adopt what is correct, push back in writing where you disagree, record both; among same-direction opinions prefer the stricter unless it harms the end result."
+short_form: "Reviews (human or AI, outside or the pipeline's own gates) are input: adopt what you believe is correct, push back in writing where you disagree, record both. Several opinions in the same direction at different strictness → prefer the stricter, unless it harms the end result."
+full_text: |
+  No review is accepted as-is — from a human or an AI, an outside reviewer, a
+  second model, a reviewer subagent, or the pipeline's own review gates. The
+  thread:
+
+  - adopts what it believes is correct, and fixes it;
+  - pushes back in writing, with evidence, where it disagrees;
+  - records both (what was adopted, what was rejected and why) where the review
+    lives — the PR thread, the review file, or the decision log.
+
+  When several opinions point in the same direction with different levels of
+  strictness, prefer the stricter one, as long as it does not harm the end
+  result (review.stricter_review_wins). "Harms the end result" must be argued
+  in writing (what gets worse, for whom), never just asserted to unblock a merge.
+
+  Silently ignoring a finding and silently obeying one are both defects.
+  Security and honesty findings (review.security_probe_baseline,
+  honesty.no_fake_green) need evidence to reject, never just disagreement.

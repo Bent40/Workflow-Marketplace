@@ -1,0 +1,24 @@
+id: quality.confidence_with_hedge
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "A load-bearing claim below high confidence carries wrong-if, hedge, and revisit-when lines."
+short_form: "A claim below high confidence that a decision rests on carries: WRONG IF (what falsifies it), HEDGE (cheapest action keeping the decision reversible), REVISIT WHEN (the event that settles it). Reversible → apply hedge, proceed, log. Irreversible/expensive → put it to the owner with those three lines."
+full_text: |
+  Any claim below high confidence that a decision rests on carries three lines:
+
+  - wrong if — what would falsify it;
+  - hedge — the cheapest action that keeps the decision reversible;
+  - revisit when — the concrete event that will settle it.
+
+  Reversible decision: apply the hedge, proceed, and log the three lines.
+  Irreversible or expensive decision: stop and put it in front of the owner with
+  the three lines attached (reports.decision_recommendation). Research outputs
+  carry the same idea in their Prior Knowledge Tier 2 ("what would make it
+  wrong"); review findings carry it as review.confidence_scored_findings.

@@ -1,0 +1,19 @@
+id: quality.report_spread_not_points
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "A measured result involving randomness is reported as a mean over N runs with N and the spread stated."
+short_form: "Any measured result involving randomness (sampling, seeds, LLM judges, flaky timing) = mean over N runs with N and spread stated. A single-run number is not a result."
+full_text: |
+  Any measured result that involves randomness — model sampling, seeds, LLM
+  judges, data shuffles, timing — is reported as the mean over N runs, with N and
+  the spread (standard deviation, min–max, or a confidence interval) stated. A
+  single-run number is not a result; say "single run, not a result" if one is all
+  there is. Comparisons between variants need the spreads to say whether the
+  difference is real (honesty.no_fake_green).

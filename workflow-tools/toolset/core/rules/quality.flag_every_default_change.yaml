@@ -1,0 +1,22 @@
+id: quality.flag_every_default_change
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "New behaviour ships behind a switch; all switches off reproduces the previous behaviour exactly."
+short_form: "New behaviour that changes existing behaviour ships behind a switch; all switches off = the previous behaviour exactly. Record which flags make up the current default."
+full_text: |
+  A change to EXISTING behaviour ships behind a switch (flag, config key, CLI
+  option, profile setting). With all switches off, the previous behaviour is
+  reproduced exactly, so any regression can be bisected and rolled back by
+  configuration. Record which flags make up the current default (decision log,
+  config docs, or CHANGELOG) whenever the default changes.
+
+  Scope: behaviour already shipped or already measured. Brand-new code in a new
+  project does not need a flag for its own first version
+  (gating.least_code_discipline_floor still applies).

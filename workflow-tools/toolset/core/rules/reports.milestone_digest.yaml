@@ -1,0 +1,29 @@
+id: reports.milestone_digest
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+summary: "At a milestone or a stall, post a digest to the project's reporter channel so the owner needs to enter as few threads as possible."
+short_form: "At each milestone or stall, post a digest to the project's reporter channel: summary, progression table, next steps, items waiting on the owner. The digest itself is plain text, no artifacts (mockups still ship for approval; link them)."
+full_text: |
+  Each working thread posts a digest to the project's reporter channel when it
+  reaches a milestone or stalls. The digest has:
+
+  - summary — what happened, in a few sentences;
+  - progression table — the steps/items and their status;
+  - next steps — what the thread does next;
+  - waiting on the owner — every item blocked on the owner, each with its link
+    (reports.link_what_you_ask_about).
+
+  The digest itself is plain text in the channel, not an attached artifact, so
+  the owner can go through digests quickly. This is about the digest only:
+  outputs that need approval still ship as usual — design/UI work still ships a
+  mockup for approval (CLAUDE.md working rule 4) — and the digest links to them.
+  The goal is that the owner needs to enter as few threads as possible. The reporter channel
+  is declared per project (project CLAUDE.md or memory: e.g. a project chat, a
+  Telegram bridge, a Slack channel); with none declared, the thread's own chat is
+  the channel. The digest uses the report frame (reports.framing_standard).

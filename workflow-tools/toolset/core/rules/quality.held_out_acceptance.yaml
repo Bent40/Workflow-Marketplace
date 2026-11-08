@@ -1,0 +1,31 @@
+id: quality.held_out_acceptance
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Acceptance data is built by someone who did not build the thing, sealed, run once, and never tuned on."
+short_form: "Acceptance data: produced from a brief by someone who did NOT build the thing, sealed (hash recorded), run ONCE, never read for causes or tuned on. Practice sets may be tuned on. No sealed set fits → an acceptance test the implementer did not write."
+full_text: |
+  Acceptance is measured on held-out material:
+
+  - It is produced from a brief by someone (human or a separate agent) who did not
+    build the thing.
+  - It is sealed: its hash is recorded (decision log or a committed fingerprint
+    file) before the implementation is judged against it.
+  - It is run once per candidate, and never read for causes or tuned on. Reading
+    it to debug turns it into a practice set; seal a new one.
+  - Practice sets may be tuned on freely; their results are not acceptance.
+  - Record every run, practice and sealed, in one place. Mark a sealed set as
+    spent only after its one verdict. Sealed material stays out of git and is
+    never opened or printed by the thread.
+
+  Where a sealed data set does not fit the project type (a UI, a CLI, a library),
+  the equivalent is an acceptance test the implementing thread did not write — for
+  example the Company Mode tester personas (`company` room in bmad-party-mode)
+  driving the app, or an independent review subagent's test plan
+  (review.require_independent_review_for_meaningful_changes).

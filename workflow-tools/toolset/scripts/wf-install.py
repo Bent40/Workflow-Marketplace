@@ -77,6 +77,41 @@ MANIFEST = REPO_ROOT / "_bmad" / "_config" / "skill-manifest.csv"
 
 MANIFEST_VERSION = 1
 
+# RULES_VERSION: the version of the rendered rule set (core/rules/*.yaml) a
+# project receives. BUMP IT whenever rules are added, removed or materially
+# changed, and add a CHANGELOG line, so projects know to re-run `wf install`.
+# `rules_digest` (a hash of core/rules/*.yaml) is recorded next to it, so a
+# forgotten bump is still caught: `wf install check` WARNs (exit 0) when the
+# installed rules are behind this toolset. History: 1 = up to 2026-11-08;
+# 2 = thread, quality & resource rules (core/DECISIONS.md D8).
+RULES_VERSION = 2
+RULES_DIR = REPO_ROOT / "core" / "rules"
+
+
+def rules_digest() -> str:
+    """Stable short hash of every rule source (name + bytes, sorted)."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(RULES_DIR.glob("*.yaml")):
+        h.update(f.name.encode("utf-8") + b"\0")
+        h.update(f.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return h.hexdigest()[:16]
+
+
+def rules_staleness(data: dict) -> list[str]:
+    """Warnings (never failures) when an install's rules are behind this toolset."""
+    warns: list[str] = []
+    rv = data.get("rules_version")
+    if rv is None:
+        warns.append(f"no rules_version recorded (installed before rule versioning); "
+                     f"current is {RULES_VERSION} — re-run `wf install` to pick up the rules")
+    elif str(rv) != str(RULES_VERSION):
+        warns.append(f"rules_version {rv} is behind {RULES_VERSION} — re-run `wf install` "
+                     "to pick up the current rules")
+    elif data.get("rules_digest") and data.get("rules_digest") != rules_digest():
+        warns.append("rules changed since install (rules_digest differs) — re-run `wf install`")
+    return warns
+
 # The seven modules carried by the manifest's `module` column.
 MANIFEST_PACKS = ("core", "bmm", "bmb", "tea", "cis", "wds", "gds")
 
@@ -474,6 +509,8 @@ def write_packs_manifest(
     lines: list[str] = []
     lines.append(f"# {GENERATED_NOTE}")
     lines.append(f"version: {MANIFEST_VERSION}")
+    lines.append(f"rules_version: {RULES_VERSION}")
+    lines.append(f"rules_digest: {rules_digest()}")
     lines.append(f"generated: {datetime.date.today().isoformat()}")
     lines.append(f"profile: {profile}")
     lines.append("packs:" + _yaml_list(list(packs.keys())))
@@ -806,6 +843,8 @@ def check_install(out: Path) -> int:
         for p in problems:
             print(f"  - {p}")
         return 1
+    for w in rules_staleness(data):
+        print(f"wf install check: WARN — {w}")
     print(
         f"wf install check: OK ({len(packs)} pack(s), {len(targets)} target(s), "
         f"profile {profile}, {data.get('skills_total', '?')} skill(s) materialized)"
@@ -1112,6 +1151,21 @@ def selftest() -> int:
             good_rc = check_install(out)
         if good_rc != 0:
             problems.append("check FAILED on a known-good install")
+
+        # TEETH 4b: rules versioning — recorded, current install is not stale,
+        # an older/missing stamp WARNs (never fails).
+        if str(data.get("rules_version")) != str(RULES_VERSION):
+            problems.append(f"manifest rules_version wrong: {data.get('rules_version')}")
+        if data.get("rules_digest") != rules_digest():
+            problems.append("manifest rules_digest does not match the live rules")
+        if rules_staleness(data):
+            problems.append(f"fresh install reported stale rules: {rules_staleness(data)}")
+        if not rules_staleness({"rules_version": RULES_VERSION - 1}):
+            problems.append("older rules_version did not WARN (no teeth)")
+        if not rules_staleness({}):
+            problems.append("missing rules_version did not WARN (no teeth)")
+        if not rules_staleness({"rules_version": RULES_VERSION, "rules_digest": "0" * 16}):
+            problems.append("changed rules_digest did not WARN (no teeth)")
 
         # TEETH 5: fail closed on a planted mismatch (delete a required skill).
         victim = next(iter(expected & on_disk), None)

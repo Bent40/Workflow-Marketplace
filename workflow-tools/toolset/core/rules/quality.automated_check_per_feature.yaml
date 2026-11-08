@@ -1,0 +1,19 @@
+id: quality.automated_check_per_feature
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Every new feature gets a scripted pass/fail check, added with the feature, so later changes re-verify it without a human."
+short_form: "Each new feature ships with a scripted pass/fail check in the project's test harness (a station, test, or flow) so later changes re-verify it automatically."
+full_text: |
+  Every new feature gets an automated pass/fail check, added in the same change:
+  a unit or integration test, a real-browser flow (dod.real_browser_e2e_for_ui),
+  or a station in the project's scripted test harness. A feature only a human can
+  verify is re-verified by nobody after the next change. Where no harness exists
+  yet, building the smallest one is part of the first feature that needs it
+  (gating.right_size_process_to_project bounds how much).

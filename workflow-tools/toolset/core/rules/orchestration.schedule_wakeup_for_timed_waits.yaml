@@ -1,0 +1,33 @@
+id: orchestration.schedule_wakeup_for_timed_waits
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+summary: "A thread waiting on something with a known or estimated time schedules a standalone wake-up for that time."
+short_form: "Waiting on something with a known/estimated time (reservation end, training run, CI, a deadline you gave, a window to act in) → schedule a wake-up at that time with the action in the prompt. The prompt must be standalone. Sleeping on a timed window is a defect."
+full_text: |
+  Any thread waiting on something with a known or estimated time — a resource
+  reservation ending, a training run finishing, a CI run, a deadline it gave the
+  owner, a window it must act in — creates a scheduled task (a cron/trigger/
+  send-later wake, whatever the host offers) that wakes it at that time, with the
+  action to take written into the wake-up prompt.
+
+  - The wake-up prompt is STANDALONE: a fresh session with no memory of the
+    thread must be able to act on it. Name the repo/branch/paths, the ids to
+    re-check, the condition that means "done", and the action for each outcome.
+  - On waking, re-verify the real terminal state from the source of truth before
+    acting (the in-session re-checking watcher rule in docs/operating-model.md
+    still applies; this rule makes the wait survive the session).
+  - Sleeping on a timed window — letting a known time pass with nobody scheduled
+    to act — is a defect.
+  - Sessions sleep, so an action that must happen on the machine at that time
+    (release a booking, pause a job, stop your process) is scheduled ON THE
+    MACHINE, not in a session. When the machine has one shared timed-action
+    scheduler for all threads, add an entry there instead of registering your
+    own OS task; never edit or cancel another project's entry.
+  - If the host offers no scheduler, say so in the report and record the time and
+    action in the outstanding-work ledger instead (DEGRADED).

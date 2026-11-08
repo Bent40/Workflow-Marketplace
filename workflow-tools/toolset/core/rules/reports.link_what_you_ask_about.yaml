@@ -1,0 +1,18 @@
+id: reports.link_what_you_ask_about
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Every request to the owner includes the link or path of the thing it is about."
+short_form: "Every request to the owner carries the file link or path it concerns — never make them look for it."
+full_text: |
+  Every question, approval request, or review request to the owner includes
+  the link or path of what it concerns — the file (with line), the PR, the issue,
+  the artifact, the run log. Never make the owner go looking for it. Applies to
+  reports.permission_request, reports.decision_recommendation, and
+  reports.blocker_escalation alike.

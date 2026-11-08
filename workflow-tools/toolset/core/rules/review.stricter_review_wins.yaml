@@ -8,10 +8,17 @@ applies_to:
   - gemini
   - copilot
   - local
-summary: On a split review verdict, the stricter verdict wins.
-short_form: Reviews disagree → the stricter verdict governs.
+summary: Among review opinions pointing the same way at different strictness, the stricter one wins unless it harms the end result.
+short_form: Reviews point the same way at different strictness → the stricter governs, unless it demonstrably harms the end result (argued in writing).
 full_text: |
-  When two review passes disagree (e.g. a correctness review and a security
-  review), the stricter verdict governs. Do not average the verdicts or take the
-  lenient one to unblock a merge — resolve to the stricter outcome and address
-  what it raised before proceeding.
+  When review passes point in the same direction with different levels of
+  strictness (e.g. a correctness review asks for a test, a security review
+  blocks until the input is validated), the stricter verdict governs. Do not
+  average the verdicts or take the lenient one to unblock a merge — resolve to
+  the stricter outcome and address what it raised before proceeding.
+
+  Exception: the stricter verdict does not govern where following it would
+  harm the end result (makes the product worse for its users, not merely
+  slower to ship). That must be argued in writing and recorded with the review.
+  Reviews are input, not orders (review.reviews_are_input): a finding the thread
+  believes is wrong is pushed back on with evidence, not silently obeyed.

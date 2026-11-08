@@ -1,0 +1,20 @@
+id: quality.fix_over_disable
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - gemini
+  - copilot
+  - local
+summary: "Prefer a fix that keeps the feature over disabling it; if you must disable, list exactly what is lost."
+short_form: "Broken or conflicting feature/dependency → fix it and keep it (patch, shim, compatible version pairing). Disable only when a fix is infeasible, and then list exactly what is lost."
+full_text: |
+  When a feature, dependency, or integration breaks or conflicts, prefer a fix that
+  keeps it — a narrow patch or guard, a compatibility shim, pairing a compatible
+  version — over removing or disabling it for stability. Disable only when a fix
+  is genuinely infeasible, and then state in the report exactly which features or
+  content are lost, so the owner can overrule. Silently trimming features erodes
+  the product. The test-suite twin of this rule is honesty.no_fake_green (never
+  skip a case to go green).
