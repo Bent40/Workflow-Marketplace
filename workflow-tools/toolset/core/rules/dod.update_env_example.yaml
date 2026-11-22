@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Update .env.example for any new env vars before "done".

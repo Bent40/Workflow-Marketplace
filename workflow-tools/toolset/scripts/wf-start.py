@@ -140,7 +140,7 @@ ARTIFACT_CHAIN = (
 )
 
 INSTRUCTION_FILES = (
-    "CLAUDE.md", "AGENTS.md", "GEMINI.md",
+    "CLAUDE.md", "AGENTS.md",
     ".github/copilot-instructions.md",
 )
 
@@ -789,6 +789,14 @@ def check_catalog() -> list[str]:
             for t in ts or []:
                 if tools and t not in tools:
                     problems.append(f"{where}: unknown wf tool {t!r}")
+        if "traits" in p:
+            tr = p.get("traits")
+            if not isinstance(tr, list):
+                problems.append(f"{where}: traits must be a list")
+            else:
+                for t in tr:
+                    if t not in ("ui", "service", "deploy"):
+                        problems.append(f"{where}: unknown trait {t!r} (known: ui, service, deploy)")
         for g in p.get("gates") or []:
             if not (rules_dir / f"{g}.yaml").is_file():
                 problems.append(f"{where}: gate {g!r} has no rule at core/rules/{g}.yaml")
@@ -1390,7 +1398,9 @@ def apply_plan(root: Path, boot: dict, *, accept: list[str],
             proc = subprocess.run(
                 [sys.executable, str(REPO_ROOT / "scripts" / "wf-install.py"),
                  "--out", str(root), "--packs", ",".join(boot["_want_packs"]),
-                 "--targets", "claude", "--profile", posture],
+                 "--targets", "claude", "--profile", posture]
+                + (["--activation", str(profile.get("id"))]
+                   if boot["activation"].get("confirmed") and profile.get("id") else []),
                 capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT),
             )
             log.append(f"{step['id']} wf install (--profile {posture}): {'ok' if proc.returncode == 0 else 'FAILED — ' + (proc.stderr or proc.stdout).strip()[:200]}")
@@ -2014,7 +2024,7 @@ def run_creation(root: Path, args, *, prompt_fn=input,
     question and every plan step is scoped to the envelope and never pushes
     beyond it. Three first-class variants (field traces 102/103/gpt-game):
     greenfield / takeover (103 question set, posture FIRST) / satellite."""
-    profiles, _addons = load_catalog()
+    profiles, addons_cat = load_catalog()
     if not profiles:
         _die("no activation catalog found (core/activations/) — creation mode needs it")
     if interactive is None:
@@ -2111,7 +2121,7 @@ def run_creation(root: Path, args, *, prompt_fn=input,
     targets, stack = "claude", None
     if variant == "greenfield" and inv in ("partial", "full"):
         targets, _ = _ask(prompt_fn, asked,
-                          "4/4 agent targets? [CLAUDE/+codex/+copilot/+gemini/+local — comma-separated] ",
+                          "4/4 agent targets? [CLAUDE/+codex/+copilot/+local — comma-separated] ",
                           "claude", interactive=interactive, flag=args.targets)
         if inv == "full":
             stack, _ = _ask(prompt_fn, asked,
@@ -2132,6 +2142,26 @@ def run_creation(root: Path, args, *, prompt_fn=input,
                 if bad:
                     _die(f"unknown pack(s) {', '.join(bad)} — known: {', '.join(sorted(known))}")
 
+    # Add-ons (issue #6): an explicitly requested add-on is applied or the run
+    # stops — never silently dropped. Pack add-ons join the install; skill
+    # add-ons stay "on" in the skill overrides; both are recorded in the block
+    # and the receipt.
+    addons_req = [a.strip() for a in (getattr(args, "addons", None) or "").split(",")
+                  if a.strip()]
+    addons_sel: list[tuple[str, dict]] = []
+    for aid in addons_req:
+        if aid not in addons_cat:
+            _die(f"unknown addon {aid!r} — known: {', '.join(sorted(addons_cat))}")
+        addons_sel.append((aid, addons_cat[aid]))
+    if addons_sel and (inv not in ("partial", "full") or not profile):
+        _die(f"--addons {','.join(addons_req)} needs a profile and the partial or full "
+             f"envelope (got involvement {inv}{'' if profile else ', no profile'}) — "
+             "it would otherwise be dropped")
+    for _, a in addons_sel:
+        if a.get("unit") == "pack" and str(a.get("ref")) not in packs:
+            packs.append(str(a["ref"]))
+    extra_skills = [str(a["ref"]) for _, a in addons_sel if a.get("unit") == "skill"]
+
     # ── the answers + envelope-scoped plan (printed before anything runs) ──
     print(f"  involvement {inv}"
           + ("" if inv_explicit else " (default — rule it with --involvement)"))
@@ -2142,6 +2172,9 @@ def run_creation(root: Path, args, *, prompt_fn=input,
             print(f"              {k.replace('_', ' ')}: {v or '—'}")
     if profile_id:
         print(f"  profile     {profile_id}{match_note} · size {size} · posture {posture}")
+        if addons_sel:
+            print("  add-ons     " + ", ".join(f"{aid} ({a.get('unit')} {a.get('ref')})"
+                                            for aid, a in addons_sel))
     else:
         print(f"  size        {size} · posture {posture}")
 
@@ -2171,7 +2204,7 @@ def run_creation(root: Path, args, *, prompt_fn=input,
     do_so = (inv != "observer" and profile is not None
              and (args.skill_overrides or prior_so.get("state") or "on") == "on")
     if do_so:
-        sop = plan_skill_overrides(root, profile, packs, [], prior_c)
+        sop = plan_skill_overrides(root, profile, packs, extra_skills, prior_c)
         b = listing_budgets()
         if sop["status"] == "fail-closed":
             so_desc = (f"skill overrides in {SETTINGS_LOCAL_REL}: FAIL-CLOSED — "
@@ -2232,7 +2265,7 @@ def run_creation(root: Path, args, *, prompt_fn=input,
         root, variant=variant, inv=inv, profile=profile, profile_id=profile_id,
         size=size, posture=posture, targets=targets, stack=stack, packs=packs,
         takeover_notes=takeover_notes, force_block=args.force_block,
-        skill_overrides=do_so)
+        skill_overrides=do_so, addons_sel=addons_sel)
     print("\n  applied:")
     for line in log:
         print(f"    {line}")
@@ -2244,7 +2277,9 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
                       targets: str, stack: str | None, packs: list[str],
                       takeover_notes: dict | None,
                       force_block: bool,
-                      skill_overrides: bool = False) -> tuple[list[str], bool]:
+                      skill_overrides: bool = False,
+                      addons_sel: list[tuple[str, dict]] | None = None
+                      ) -> tuple[list[str], bool]:
     """Execute the confirmed creation plan by WRAPPING the existing tools
     (scaffold — greenfield variant + full envelope only — install, memory
     init, block, boot.json). Install runs BEFORE the block render so the
@@ -2252,6 +2287,8 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
     log: list[str] = []
     ok = True
     claude_pre = (root / "CLAUDE.md").is_file()
+    addons_sel = list(addons_sel or [])
+    extra_skills = [str(a["ref"]) for _, a in addons_sel if a.get("unit") == "skill"]
 
     def _tool(script: str, argv: list[str], label: str, timeout: int = 600) -> bool:
         try:
@@ -2270,6 +2307,8 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
         argv = ["--out", str(root)]
         if stack and stack != "undecided":
             argv += ["--stack", stack]
+        if profile_id:
+            argv += ["--activation", profile_id]  # A3: rulebook fits the project type
         ok &= _tool("wf-scaffold.py", argv, "scaffold")
 
     installed = False
@@ -2277,7 +2316,8 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
         installed = _tool(
             "wf-install.py",
             ["--out", str(root), "--packs", ",".join(packs),
-             "--targets", targets, "--profile", posture],
+             "--targets", targets, "--profile", posture]
+            + (["--activation", profile_id] if profile_id else []),
             f"wf install --profile {posture} (BEFORE the block — posture-first)")
         ok &= installed
 
@@ -2293,7 +2333,7 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
             log.append("activation block REFUSED — pre-existing CLAUDE.md has "
                        "uncommitted changes (commit it or pass --force-block)")
         else:
-            block = render_block({"bmad": scan_bmad(root)}, profile, [], size,
+            block = render_block({"bmad": scan_bmad(root)}, profile, addons_sel, size,
                                  posture, involvement=inv)
             verb = upsert_block(root / "CLAUDE.md", block)
             log.append(f"activation block {verb} in CLAUDE.md (posture {posture})")
@@ -2301,7 +2341,7 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
 
     so_boot: dict = {}
     if skill_overrides and profile is not None:
-        line = apply_skill_overrides(root, so_boot, profile, packs, [])
+        line = apply_skill_overrides(root, so_boot, profile, packs, extra_skills)
         log.append(line)
         if "FAIL-CLOSED" in line:
             ok = False
@@ -2325,7 +2365,8 @@ def _execute_creation(root: Path, *, variant: str, inv: str, profile: dict | Non
                        "packs": pk_entry},
         "activation": {"profile": profile_id, "confirmed": bool(profile_id),
                        "involvement": inv, "involvement_confirmed": True,
-                       "involvement_proposed": inv, "addons": [],
+                       "involvement_proposed": inv,
+                       "addons": [aid for aid, _ in addons_sel],
                        "applied_at": today if block_written else None},
         "receipts": {"created": today, "creator": "wf start creation mode (M3)"},
     }
@@ -2917,6 +2958,37 @@ def selftest() -> int:
         act = (_read_json(root / BOOT_REL) or {}).get("activation") or {}
         if act.get("involvement") != "observer" or not act.get("involvement_confirmed"):
             problems.append(f"M3 observer create: envelope not recorded: {act}")
+
+    # issue #6: an explicitly requested add-on is never silently dropped —
+    # a pack add-on joins the install and the receipt; an unknown add-on or an
+    # envelope that cannot apply it stops the run before anything is written.
+    with tempfile.TemporaryDirectory(prefix="wfstart-addon3-") as td:
+        root = Path(td)
+        r = _run_cli(["--dir", td, "--new", "--profile", "ml-model-ops",
+                      "--addons", "test-architect", "--involvement", "full",
+                      "--stack", "undecided", "--yes"])
+        if r.returncode != 0:
+            problems.append(f"#6 addon create: run failed rc={r.returncode}: {r.stderr[-200:]}")
+        if "--packs core,bmm,tea" not in r.stdout:
+            problems.append("#6 addon create: plan must install the add-on's tea pack")
+        act = (_read_json(root / BOOT_REL) or {}).get("activation") or {}
+        if act.get("addons") != ["test-architect"]:
+            problems.append(f"#6 addon create: receipt must record the add-on: {act.get('addons')}")
+        book = (root / ".claude" / "CLAUDE.generated.md")
+        btxt = book.read_text(encoding="utf-8") if book.is_file() else ""
+        if not btxt or "rule:dod.real_browser_e2e_for_ui " in btxt:
+            problems.append("A3: an ml-model-ops project's rulebook must leave out web UI rules")
+        if "rule:honesty.no_fake_green " not in btxt:
+            problems.append("A3: an ml-model-ops project's rulebook lost a universal rule")
+    with tempfile.TemporaryDirectory(prefix="wfstart-addon3x-") as td:
+        for bad, why in ((["--addons", "nope", "--involvement", "full"], "unknown addon"),
+                         (["--addons", "test-architect", "--involvement", "observer"],
+                          "needs a profile")):
+            r = _run_cli(["--dir", td, "--new", "--profile", "ml-model-ops", *bad, "--yes"])
+            if r.returncode == 0 or why not in (r.stderr + r.stdout):
+                problems.append(f"#6 addon create: {bad} must stop with '{why}'")
+            if any(Path(td).iterdir()):
+                problems.append(f"#6 addon create: {bad} wrote files before stopping")
 
     # interactive interview path (monkeypatched prompt): Q0 is involvement
     # (D5), takeover asks the 103 seams question, no posture question is

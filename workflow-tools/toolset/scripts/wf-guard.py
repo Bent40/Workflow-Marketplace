@@ -164,7 +164,10 @@ DESTRUCTIVE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
      "chmod -R 777 / (recursive world-writable root)"),
 ]
 
-EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+# Tools whose input carries a shell command for `careful` to inspect. Monitor
+# starts a shell command too, so it gets the same check as Bash (A7).
+COMMAND_TOOLS = {"Bash", "Monitor"}
 
 
 # ── Repo / state location (mirrors wf-lock.py's dot-dir approach) ──────────────
@@ -272,8 +275,8 @@ def evaluate(state: dict, tool: str, command: str | None,
     careful = bool(state.get("careful", False))
     freeze_dir = state.get("freeze_dir") or None
 
-    # 1. Destructive-command guard (Bash only).
-    if tool == "Bash" and command:
+    # 1. Destructive-command guard (Bash and Monitor).
+    if tool in COMMAND_TOOLS and command:
         label = match_destructive(command)
         if label:
             if careful:
@@ -284,7 +287,7 @@ def evaluate(state: dict, tool: str, command: str | None,
             return 0, (f"wf guard: WARNING — potentially destructive command "
                        f"({label}). `wf guard careful on` would block it.")
 
-    # 2. Freeze guard (Edit/Write/MultiEdit only).
+    # 2. Freeze guard (Edit/Write/MultiEdit/NotebookEdit).
     if freeze_dir and tool in EDIT_TOOLS and path:
         allowed = (repo_root / freeze_dir)
         target = Path(path)
@@ -294,6 +297,17 @@ def evaluate(state: dict, tool: str, command: str | None,
             return 2, (f"wf guard: BLOCKED an edit OUTSIDE the freeze boundary. "
                        f"Edits are restricted to '{freeze_dir}/' "
                        f"(target: {path}). Clear with `wf guard unfreeze`.")
+        # A file inside the boundary that is a HARD LINK shares its bytes with
+        # another path that may sit outside it, so writing it escapes the
+        # freeze. Symlinks are already caught: resolve() follows them.
+        try:
+            nlink = target.stat().st_nlink if target.is_file() else 1
+        except OSError:
+            nlink = 1
+        if nlink > 1:
+            return 2, (f"wf guard: BLOCKED an edit to a hard-linked file ({nlink} "
+                       f"links: {path}). Writing it would also change a path that "
+                       f"may be outside '{freeze_dir}/'. Clear with `wf guard unfreeze`.")
 
     return 0, None
 
@@ -313,7 +327,7 @@ def parse_hook_stdin(raw: str) -> tuple[str, str | None, str | None]:
     if not isinstance(ti, dict):
         ti = {}
     command = ti.get("command")
-    path = ti.get("file_path")
+    path = ti.get("file_path") or ti.get("notebook_path")
     return (str(tool) if tool else "",
             str(command) if command is not None else None,
             str(path) if path is not None else None)
@@ -513,6 +527,11 @@ def selftest() -> int:
         if code != 0:
             problems.append("3: careful on falsely blocked a benign command")
 
+        # 3b. A7: careful ON → a destructive command started via Monitor BLOCKED.
+        code, _ = evaluate(load_state(sd), "Monitor", "rm -rf /", None, repo)
+        if code != 2:
+            problems.append("3b: careful on did not BLOCK a destructive Monitor command")
+
         # 4. careful OFF → same destructive command WARN-only (exit 0 + message).
         save_state(sd, {"careful": False, "freeze_dir": None})
         code, msg = evaluate(load_state(sd), "Bash", "rm -rf /", None, repo)
@@ -547,6 +566,32 @@ def selftest() -> int:
                                str(proot / "allowedX" / "d.py"), proot)
             if code != 2:
                 problems.append("5d: freeze treated a sibling near-miss dir as inside")
+            # A7: NotebookEdit outside → block (its path key is notebook_path)
+            code, _ = evaluate(st, "NotebookEdit", None,
+                               str(proot / "elsewhere" / "n.ipynb"), proot)
+            if code != 2:
+                problems.append("5f: freeze did not block a NotebookEdit outside boundary")
+            _t, _c, npth = parse_hook_stdin(json.dumps(
+                {"tool_name": "NotebookEdit",
+                 "tool_input": {"notebook_path": "/x/n.ipynb"}}))
+            if npth != "/x/n.ipynb":
+                problems.append("5g: notebook_path not read from NotebookEdit input")
+            # A7: a hard link inside the boundary to a file outside → block
+            outside = proot / "elsewhere" / "secret.txt"
+            outside.write_text("x")
+            link = proot / "allowed" / "innocent.txt"
+            try:
+                os.link(outside, link)
+                code, _ = evaluate(st, "Edit", None, str(link), proot)
+                if code != 2:
+                    problems.append("5h: freeze did not block an edit to a hard link")
+            except OSError:
+                pass  # filesystem without hard links: nothing to escape through
+            # a normal file inside the boundary is still allowed
+            (proot / "allowed" / "plain.txt").write_text("y")
+            code, _ = evaluate(st, "Edit", None, str(proot / "allowed" / "plain.txt"), proot)
+            if code != 0:
+                problems.append("5i: freeze blocked a plain single-link file inside")
             # a Bash command is unaffected by freeze
             code, _ = evaluate(st, "Bash", "ls", None, proot)
             if code != 0:

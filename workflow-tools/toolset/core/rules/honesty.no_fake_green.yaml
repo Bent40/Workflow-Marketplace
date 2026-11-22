@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Never claim validation passed unless it actually ran and passed.

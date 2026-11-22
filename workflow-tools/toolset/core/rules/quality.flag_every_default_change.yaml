@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "New behaviour ships behind a switch; all switches off reproduces the previous behaviour exactly."

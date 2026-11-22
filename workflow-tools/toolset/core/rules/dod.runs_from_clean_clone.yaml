@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Verify the project from a fresh checkout with no deps installed, incl. dependency/README packaging checks.

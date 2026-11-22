@@ -5,9 +5,9 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [ui]
 summary: A meaningful browser UI ships at least one real-browser end-to-end happy path.
 short_form: For real browser UI add >=1 real-browser E2E happy path — fake-DOM/unit tests are not enough; assert no console errors / no failed requests on it. Persist the evidence (`wf browse run --evidence-dir`) into a committed tree and link it from the handoff.
 full_text: |

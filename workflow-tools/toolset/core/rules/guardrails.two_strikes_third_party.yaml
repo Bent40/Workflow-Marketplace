@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: After two failed same-layer workarounds for a third-party defect, switch strategy layer instead of attempting a third.

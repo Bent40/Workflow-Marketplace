@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A security review checks a fixed minimum probe set, especially for apps storing user/customer input.

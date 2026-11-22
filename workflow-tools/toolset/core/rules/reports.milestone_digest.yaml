@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 summary: "At a milestone or a stall, post a digest to the project's reporter channel so the owner needs to enter as few threads as possible."
 short_form: "At each milestone or stall, post a digest to the project's reporter channel: summary, progression table, next steps, items waiting on the owner. The digest itself is plain text, no artifacts (mockups still ship for approval; link them)."

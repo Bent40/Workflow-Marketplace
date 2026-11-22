@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Acceptance data is built by someone who did not build the thing, sealed, run once, and never tuned on."

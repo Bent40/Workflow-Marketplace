@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A decision recommendation states the decision, options with pros/cons, a recommendation, and who decides.

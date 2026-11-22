@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: When a project opts into trace capture, record one ground-truth process trail at task completion — the lighter end-of-task capture, never a fabricated label.

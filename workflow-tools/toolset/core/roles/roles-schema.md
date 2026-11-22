@@ -28,7 +28,7 @@ safety invariant (**plan mode never grants edit**) is asserted in
 id: reviewer                   # unique; filename stem must match
 summary: Independent review of changes…
 activation: default            # must be a known activation (currently only `default`)
-applies_to: [claude, codex, copilot, gemini, local]   # targets this role renders into
+applies_to: [claude, codex, copilot, local]   # targets this role renders into
 applicable_modes: [plan]       # must be a subset of defined modes
 render:                        # one note PER applies_to target (target-appropriate shape)
   claude:  "Subagent: …"

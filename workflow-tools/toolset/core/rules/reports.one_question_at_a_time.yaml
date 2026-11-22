@@ -1,0 +1,38 @@
+id: reports.one_question_at_a_time
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - copilot
+  - local
+summary: "Recommend, don't offer menus; ask one numbered yes/no question per post with recommendation, confidence and what yes/no each loses; confirm answers in one line and tag records DECIDED / AGREED / NEW."
+short_form: 'Give a recommendation, not a menu; pick sensible defaults and name the tunable numbers. Ask ONE numbered yes/no question per post (numbers run on across the conversation, so "yes on 12" works), each with: recommendation, confidence, what we lose with yes, what we lose with no. On an answer, confirm in one line what was settled (and how a bare "yes" was read) and carry on. Tag records: DECIDED = owner''s own words, quoted; AGREED = owner accepted a recommendation; NEW = not reviewed — never treat NEW as decided.'
+full_text: |
+  Decisions cost the owner attention, so make each one a single cheap yes/no.
+
+  - Recommend, don't list a menu. Choose sensible defaults yourself and say which
+    numbers the owner can tune (labelled CHOSEN, honesty.label_what_you_know).
+  - One question per post, phrased as yes/no. Never two in one post.
+  - Number questions with a running counter across the conversation so the
+    owner can answer "yes on 12".
+  - Each question carries: your recommendation, your confidence, what we lose
+    with yes, what we lose with no. Link what it is about
+    (reports.link_what_you_ask_about).
+  - The owner replies briefly. Read a short "yes" / "approved" against the LAST
+    open question and say in one line how you read it.
+  - When answered, confirm in one line what was settled, then carry on without
+    waiting.
+  - Tag what is recorded (decision logs, DECISIONS.md, memory, reports):
+    DECIDED only for the owner's own words (quote them); AGREED for a
+    recommendation the owner accepted; NEW for anything the owner has not
+    reviewed. Never treat NEW as decided.
+
+  This sharpens reports.decision_recommendation for owner-facing questions: the
+  options/pro-con analysis is done by the agent and collapses into the
+  recommendation plus the two "what we lose" lines.
+see_also:
+  - reports.decision_recommendation
+  - reports.owner_report_contract
+  - authority.ask_before_high_impact_decisions

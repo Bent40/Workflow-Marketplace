@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -103,6 +104,31 @@ def discover_evals(
                         break
 
     return found
+
+
+# Claude Code can hand subagents the whole parent conversation ("fork"
+# subagents). An eval or blind round that inherits context is no longer
+# independent, so every eval subprocess / container runs with forking off.
+ISOLATION_ENV = {"CLAUDE_CODE_FORK_SUBAGENT": "0"}
+
+
+def run_provenance() -> dict:
+    """What produced this run: the Claude Code version and the model, so two
+    eval results are only compared like-for-like. Fail-open: unknown -> None,
+    never a guessed value."""
+    version = None
+    try:
+        out = subprocess.run(["claude", "--version"], capture_output=True,
+                             text=True, timeout=15)
+        if out.returncode == 0:
+            version = out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        version = None
+    return {
+        "claude_code_version": version,
+        "model": os.environ.get("ANTHROPIC_MODEL") or None,
+        "fork_subagent": ISOLATION_ENV["CLAUDE_CODE_FORK_SUBAGENT"],
+    }
 
 
 def utc_now_iso() -> str:
@@ -247,6 +273,8 @@ __all__ = [
     "discover_project_root",
     "discover_evals",
     "utc_now_iso",
+    "ISOLATION_ENV",
+    "run_provenance",
     "new_run_id",
     "have_docker",
     "docker_image_present",

@@ -418,11 +418,15 @@ _This comprehensive technical research document serves as an authoritative techn
 
 - **Replace** the template placeholder `[Research overview and methodology will be appended here]` in the `## Research Overview` section near the top of the document with a concise 2-3 paragraph overview summarizing the research scope, key findings, and a pointer to the full executive summary in the Research Synthesis section
 - Append the complete technical document to the research file
+- **Write the Prior Knowledge section last.** Following `{skill-root}/prior-knowledge.md` exactly, append `## What you need to know to run this with me` (Tier 1 — To supervise, Tier 2 — To audit, optional Tier 3 — To go deep) as the final `##` section of the document. Read `prior-knowledge-taught.json` in the output folder first (`python3 {skill-root}/scripts/check_prior_knowledge.py taught --dir <output folder>`) so already-taught concepts are referenced, not re-explained. Every calculated number in the document goes in Tier 2 with its inputs.
+- **Gate:** run `python3 {skill-root}/scripts/check_prior_knowledge.py check <output file>`. If it fails, fix the section and re-run; do not mark the research complete while it fails.
 - Update frontmatter: `stepsCompleted: [1, 2, 3, 4, 5, 6]`
 - Complete the technical research workflow
 - Provide final technical document delivery confirmation
 
 ## APPEND TO DOCUMENT:
+
+The document always ends with the Prior Knowledge section (`## What you need to know to run this with me`, see `{skill-root}/prior-knowledge.md`), written after everything else and passing `scripts/check_prior_knowledge.py check`.
 
 When user selects 'C', append the complete comprehensive technical research document using the full structure above. Also replace the `[Research overview and methodology will be appended here]` placeholder in the Research Overview section at the top of the document.
 
@@ -440,6 +444,7 @@ When user selects 'C', append the complete comprehensive technical research docu
 
 ## FAILURE MODES:
 
+❌ Completing without the Prior Knowledge section, or with one that fails `scripts/check_prior_knowledge.py check`
 ❌ Not producing compelling technical introduction
 ❌ Missing comprehensive technical table of contents
 ❌ Incomplete technical research coverage across technical aspects

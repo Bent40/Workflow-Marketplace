@@ -5,13 +5,26 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Keep the main working context focused on the request and load-bearing decisions.
-short_form: Keep the main context lean — offload heavy work where the target supports it.
+short_form: Keep the main context lean — offload heavy work where the target supports it, and relay findings between workers by FILE PATH, never by pasting their content through the main thread.
 full_text: |
   Manage the main working context deliberately: keep it focused on the request,
   the task boundary, and load-bearing decisions, and offload heavy exploratory or
   mechanical work where the target supports delegation. The goal is to protect
   the main thread's signal — not to delegate for its own sake.
+
+  HAND OFF BY PATH, NOT BY PASTE. Delegation only protects the main context if
+  the bulk output never lands in it. Where a worker produces a large artifact —
+  a survey, a findings list, a diff review, a log analysis — it PERSISTS that
+  artifact to a scratch file and returns a short structured summary plus the
+  path (subagents.reports_are_structured). A downstream worker that needs the
+  detail READS THE FILE directly; the main agent does not read it in and pass it
+  along. Relaying full content between workers through the main thread spends
+  the exact context the delegation was meant to save, twice.
+    - The main agent still reads what it must VERIFY. Load-bearing claims are
+      checked against ground truth (subagents.main_agent_verifies_subagent_claims);
+      lean context is never a reason to accept a claim unverified.
+    - Scratch artifacts are working files, not deliverables: keep them out of the
+      committed tree unless they were asked for.

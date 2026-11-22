@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Treat the owner's silence as approval of a stated default only when the default and deadline were stated, the deadline passed, and the action is reversible."

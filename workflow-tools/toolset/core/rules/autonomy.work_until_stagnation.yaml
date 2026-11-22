@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 summary: "Finish every obvious issue without asking; stop to ask for direction only when the work stagnates."
 short_form: "Finish every obvious issue without asking; stop only when the work stagnates (trying things with no clear direction). An idle thread with obvious work left is a defect."

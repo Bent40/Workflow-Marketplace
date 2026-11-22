@@ -1,7 +1,7 @@
 id: local-small-context
 summary: Civilian defaults for small-context / local models, with microtask discipline.
 # compact (D2): for very small context windows, render every main surface
-# (Claude/Codex/Gemini/Copilot main files + local SYSTEM.md) with critical+high
+# (Claude/Codex/Copilot main files + local SYSTEM.md) with critical+high
 # rules in full and medium+low as a short_form-only checklist — nothing dropped,
 # just deprioritized so the budget goes to the load-bearing rules.
 compact: true

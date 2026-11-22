@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Every new feature gets a scripted pass/fail check, added with the feature, so later changes re-verify it without a human."

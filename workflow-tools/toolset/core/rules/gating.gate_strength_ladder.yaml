@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 summary: Match a check's ENFORCEMENT strength to its criticality — escalate deliberately, default to the cheapest sufficient tier.
 short_form: Pick the gate tier by stakes — in-prompt ask → re-checked condition → deterministic blocking hook → fresh-context reviewer; cheapest sufficient tier by default.

@@ -1,6 +1,6 @@
 ---
 name: bmad-domain-research
-description: 'Conduct domain and industry research. Use when the user says wants to do domain research for a topic or industry'
+description: 'Conduct domain and industry research. Use when the user says wants to do domain research for a topic or industry. Also use to teach an item from the Prior Knowledge section of a research document (teach action)'
 ---
 
 # Domain Research Workflow
@@ -15,6 +15,22 @@ description: 'Conduct domain and industry research. Use when the user says wants
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
+
+## Actions
+
+This skill has two actions:
+
+- **research** (default) — the research workflow below. Every output it writes
+  MUST end with the Prior Knowledge section defined in `prior-knowledge.md`
+  (`## What you need to know to run this with me`), and is not complete until
+  `python3 {skill-root}/scripts/check_prior_knowledge.py check <output file>`
+  passes.
+- **teach** — invoked as `teach <research document> <item>` (for example
+  `/{skill-name} teach <path> "statistical power"`), or whenever the user asks
+  to be taught or walked through an item from a research document's Prior
+  Knowledge section. Run On Activation as usual, then follow `teach.md` instead
+  of QUICK TOPIC DISCOVERY. The teach action does not need web search, so the
+  prerequisite below does not apply to it.
 
 ## PREREQUISITE
 

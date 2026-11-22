@@ -38,12 +38,12 @@ renderer — drift in it is gated by wf-doctor check 11.
 
   claude  -> the SUBSET of selected packs' skill dirs is copied into
              <out>/.claude/skills/ (NOT all 131), + the rendered Claude adapter.
-  codex / copilot / gemini / local -> that target's rendered adapter
+  codex / copilot / local -> that target's rendered adapter
              instruction file(s) for the profile, PLUS the PORTABLE skill tree:
              the selected skills copied to <out>/skills/ as plain markdown
              (evals/ and .decision-log.md stripped) with a generated
              skills/INDEX.md trigger->file map. Wiring is one documented line
-             in the host's instruction file (AGENTS.md / GEMINI.md / prompt):
+             in the host's instruction file (AGENTS.md / prompt):
              "when a request matches a trigger in skills/INDEX.md, read that
              skill file and follow it."
 
@@ -69,6 +69,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _rule_traits import activation_from_boot, filtered_for  # noqa: E402  (A3)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_ROOT / "scripts"
 SKILLS_DIR = REPO_ROOT / ".claude" / "skills"
@@ -83,8 +86,9 @@ MANIFEST_VERSION = 1
 # `rules_digest` (a hash of core/rules/*.yaml) is recorded next to it, so a
 # forgotten bump is still caught: `wf install check` WARNs (exit 0) when the
 # installed rules are behind this toolset. History: 1 = up to 2026-11-08;
-# 2 = thread, quality & resource rules (core/DECISIONS.md D8).
-RULES_VERSION = 2
+# 2 = thread, quality & resource rules (core/DECISIONS.md D8);
+# 3 = owner reporting method (D10).
+RULES_VERSION = 3
 RULES_DIR = REPO_ROOT / "core" / "rules"
 
 
@@ -174,7 +178,7 @@ WF_TOOLS_PACK = "wf-tools"
 # Built-in (public) non-manifest packs, in listing order.
 BUILTIN_OWNED_PACKS = ("custom", "workflow", "writer", "3d")
 
-VALID_TARGETS = ("claude", "codex", "copilot", "gemini", "local")
+VALID_TARGETS = ("claude", "codex", "copilot", "local")
 VALID_PROFILES = (
     "civilian",
     "local-small-context",
@@ -424,6 +428,7 @@ def wf_tools_files() -> list[Path]:
     scripts/wf-*.py. Paths are repo-relative source files."""
     files = [SCRIPTS / "wf"]
     files += sorted(SCRIPTS.glob("wf-*.py"))
+    files.append(SCRIPTS / "_rule_traits.py")  # imported by wf-install/wf-scaffold (A3)
     return [f for f in files if f.is_file()]
 
 
@@ -492,6 +497,90 @@ def copy_target_adapter(out: Path, profile: str, target: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 def manifest_path(out: Path) -> Path:
     return out / "workflow.packs.yaml"
+
+
+LOCK_NAME = "workflow.skills.lock.json"
+PORTABLE_IGNORE = ("evals", ".decision-log.md")
+# Harness-internal files never ship to a user project on ANY target (A4): eval
+# prompts and decision logs are readable by an agent mid-task and steer it.
+SKILL_SHIP_IGNORE = PORTABLE_IGNORE
+
+
+def lock_path(out: Path) -> Path:
+    return out / LOCK_NAME
+
+
+def tree_hash(root: Path, ignore: tuple[str, ...] = ()) -> str:
+    """Content hash of a skill folder: relative path + bytes of every file,
+    sorted. __pycache__ and `ignore` names are skipped (they are not content
+    the user edits / not copied)."""
+    import hashlib
+    h = hashlib.sha256()
+    skip = set(ignore) | {"__pycache__"}
+    for f in sorted(p for p in root.rglob("*") if p.is_file()):
+        rel = f.relative_to(root)
+        if any(part in skip for part in rel.parts):
+            continue
+        h.update(rel.as_posix().encode("utf-8") + b"\0")
+        # CRLF -> LF so the same skill hashes the same on a Windows checkout
+        # (git autocrlf) as on Linux: a lock committed on one and checked on
+        # the other must not mark every skill "edited".
+        h.update(f.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return h.hexdigest()[:16]
+
+
+def read_lock(out: Path) -> dict:
+    """{"claude": {skill: hash}, "portable": {skill: hash}}; {} when absent.
+    A corrupt lock is treated as absent (every differing skill then needs
+    --force, which is the safe direction)."""
+    import json
+    lp = lock_path(out)
+    if not lp.is_file():
+        return {}
+    try:
+        data = json.loads(lp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_lock(out: Path, lock: dict) -> None:
+    import json
+    lock_path(out).write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n",
+                              encoding="utf-8")
+
+
+def plan_skill_copies(out: Path, targets: list[str], selected: list[str]) -> dict:
+    """Classify every skill destination BEFORE anything is written:
+    new / unchanged / update (installed copy untouched since install, source
+    moved on) / edited (installed copy differs from what we installed — a local
+    edit, or no install record to tell). Re-installing never overwrites an
+    `edited` skill without --force (it used to rmtree it silently)."""
+    lock = read_lock(out)
+    roots = []
+    if "claude" in targets:
+        roots.append(("claude", out / ".claude" / "skills", SKILL_SHIP_IGNORE))
+    if any(t != "claude" for t in targets) and selected:
+        roots.append(("portable", out / "skills", PORTABLE_IGNORE))
+    plan: dict = {"new": [], "unchanged": [], "update": [], "edited": []}
+    for kind, root, ign in roots:
+        recorded = lock.get(kind) or {}
+        for name in selected:
+            dst = root / name
+            label = f"{kind}:{name}"
+            if not dst.exists():
+                plan["new"].append(label)
+                continue
+            have = tree_hash(dst, ign)
+            if have == tree_hash(SKILLS_DIR / name, ign):
+                plan["unchanged"].append(label)
+            elif recorded.get(name) in (have, tree_hash(dst)):
+                # the second form: a claude-target lock written before A4,
+                # when the hash still covered the shipped evals/ files.
+                plan["update"].append(label)
+            else:
+                plan["edited"].append(label)
+    return plan
 
 
 def _yaml_list(items) -> str:
@@ -622,14 +711,24 @@ def _skill_description(name: str) -> str:
     try:
         text = (SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
         in_fm = False
-        for line in text.splitlines():
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
             if line.strip() == "---":
                 if in_fm:
                     break
                 in_fm = True
                 continue
             if in_fm and line.startswith("description:"):
-                desc = line.split(":", 1)[1].strip().strip("'\"")
+                head = line.split(":", 1)[1].strip()
+                # A YAML block scalar (`>-`, `|`, ...) or a plain scalar that
+                # continues on indented lines: fold the indented lines into one.
+                parts = [] if head[:1] in (">", "|") else [head]
+                for nxt in lines[i + 1:]:
+                    if nxt.strip() == "---" or (nxt and not nxt[:1].isspace()):
+                        break
+                    if nxt.strip():
+                        parts.append(nxt.strip())
+                desc = " ".join(p for p in parts if p).strip().strip("'\"")
                 desc = desc.replace("''", "'")  # YAML single-quote escape
                 return desc or name
     except OSError:
@@ -639,7 +738,7 @@ def _skill_description(name: str) -> str:
 
 def write_portable_index(dst_root: Path, names: list[str]) -> Path:
     """Emit skills/INDEX.md: the trigger->file map + the one-line wiring
-    instruction for non-Claude hosts (AGENTS.md / GEMINI.md / system prompt)."""
+    instruction for non-Claude hosts (AGENTS.md / system prompt)."""
     lines = [
         "# Skills index (portable)",
         "",
@@ -647,7 +746,7 @@ def write_portable_index(dst_root: Path, names: list[str]) -> Path:
         "",
         "Each directory below is a self-contained markdown playbook (SKILL.md",
         "plus any references/ it loads). To wire these into a non-Claude agent",
-        "(Codex/GPT via AGENTS.md, Gemini via GEMINI.md, Copilot instructions,",
+        "(Codex/GPT via AGENTS.md, Copilot instructions,",
         "or any system prompt), add ONE line to the instruction file:",
         "",
         "> When a request matches a trigger in `skills/INDEX.md`, read that",
@@ -665,9 +764,12 @@ def write_portable_index(dst_root: Path, names: list[str]) -> Path:
 
 
 def materialize(
-    out: Path, profile: str, packs: dict[str, list[str]], targets: list[str]
+    out: Path, profile: str, packs: dict[str, list[str]], targets: list[str],
+    activation: str | None = None,
 ) -> dict:
-    """Write the selection into <out>. Returns a small summary dict."""
+    """Write the selection into <out>. Returns a small summary dict.
+    The claude rulebook is filtered by the activation profile (A3): the one
+    passed, else the one wf start recorded in _workflow/boot.json, else none."""
     out.mkdir(parents=True, exist_ok=True)
     summary: dict = {
         "skills_copied": [],
@@ -677,6 +779,7 @@ def materialize(
     }
 
     selected_skills = sorted({s for names in packs.values() for s in names})
+    lock = read_lock(out)
 
     # claude target -> copy the SUBSET of skills + the claude adapter.
     if "claude" in targets:
@@ -689,19 +792,20 @@ def materialize(
             dst = dst_skills / name
             if dst.exists():
                 shutil.rmtree(dst)
-            shutil.copytree(src, dst)
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*SKILL_SHIP_IGNORE))
             summary["skills_copied"].append(name)
+            lock.setdefault("claude", {})[name] = tree_hash(dst, SKILL_SHIP_IGNORE)
 
     # Non-claude target(s) -> materialize the PORTABLE skill tree: plain
     # markdown copies of the selected skills (SKILL.md + references/assets/
     # scripts; evals/ and .decision-log.md are harness-internal) plus a
     # generated skills/INDEX.md mapping trigger phrases to files. Codex/GPT,
-    # Gemini, Copilot, and local agents consume it via one documented line in
+    # Copilot, and local agents consume it via one documented line in
     # their instruction file (see the INDEX.md header).
     if any(t != "claude" for t in targets) and selected_skills:
         dst_root = out / "skills"
         dst_root.mkdir(parents=True, exist_ok=True)
-        ignore = shutil.ignore_patterns("evals", ".decision-log.md")
+        ignore = shutil.ignore_patterns(*PORTABLE_IGNORE)
         for name in selected_skills:
             src = SKILLS_DIR / name
             if not src.is_dir():
@@ -711,11 +815,20 @@ def materialize(
                 shutil.rmtree(dst)
             shutil.copytree(src, dst, ignore=ignore)
             summary["portable_skills"].append(name)
+            lock.setdefault("portable", {})[name] = tree_hash(dst, PORTABLE_IGNORE)
         write_portable_index(dst_root, selected_skills)
 
     # Every chosen target -> render its adapter tree.
     for t in targets:
         summary["target_files"][t] = copy_target_adapter(out, profile, t)
+    act = activation or activation_from_boot(out)
+    book = out / ".claude" / "CLAUDE.generated.md"
+    if "claude" in targets and act and book.is_file():
+        text, dropped = filtered_for(book.read_text(encoding="utf-8"), act)
+        if dropped:
+            book.write_text(text, encoding="utf-8")
+        summary["rules_dropped"] = sorted(dropped)
+        summary["activation"] = act
 
     # wf-tools pack -> copy the wf CLI scripts.
     if WF_TOOLS_PACK in packs:
@@ -727,6 +840,7 @@ def materialize(
             summary["wf_tools"].append(f.name)
 
     write_packs_manifest(out, profile, packs, targets)
+    write_lock(out, lock)
     return summary
 
 
@@ -951,8 +1065,27 @@ def do_install(args: argparse.Namespace) -> int:
             _die(f"unknown target '{t}'. Valid: {', '.join(VALID_TARGETS)}")
     try:
         resolved = resolve_packs(packs, mmap, present)  # raises on unknown pack
+        selected = sorted({s for names in resolved.values() for s in names})
+        plan = plan_skill_copies(out, targets, selected)
+        if getattr(args, "dry_run", False):
+            print(f"wf install --dry-run: nothing written to {out}")
+            for k in ("new", "update", "unchanged", "edited"):
+                print(f"  {k:9}: {len(plan[k])}" + (
+                    "  " + ", ".join(plan[k]) if plan[k] and k != "unchanged" else ""))
+            if plan["edited"]:
+                print("  edited skills would be REFUSED without --force "
+                      "(local edits, or installed before edit protection)")
+            return 0
+        if plan["edited"] and not getattr(args, "force", False):
+            _die(
+                f"refusing to overwrite {len(plan['edited'])} skill(s) that differ "
+                f"from what wf install put there (local edits, or no install record "
+                f"to tell): {', '.join(plan['edited'])}. Back them up or merge your "
+                f"edits, then re-run with --force. `--dry-run` shows the full plan."
+            )
         ensure_adapters(profile)
-        summary = materialize(out, profile, resolved, targets)
+        summary = materialize(out, profile, resolved, targets,
+                              activation=getattr(args, "activation", None))
     except InstallError as e:
         _die(str(e))
 
@@ -965,6 +1098,9 @@ def do_install(args: argparse.Namespace) -> int:
     print(f"  targets: {', '.join(targets)}")
     if "claude" in targets:
         print(f"  copied {len(summary['skills_copied'])} skill(s) into .claude/skills/")
+    if summary.get("activation"):
+        print(f"  rulebook: activation {summary['activation']} — left out "
+              f"{len(summary.get('rules_dropped') or [])} rule(s) for surfaces it lacks")
     if summary["portable_skills"]:
         print(f"  copied {len(summary['portable_skills'])} skill(s) into skills/ "
               f"(portable tree + INDEX.md for non-Claude agents)")
@@ -1020,6 +1156,20 @@ def selftest() -> int:
     orphan = non_manifest - claimed
     if orphan:
         problems.append(f"non-manifest skills no pack claims: {sorted(orphan)}")
+    # Lock hash ignores line endings (a CRLF checkout must not read as edited),
+    # and the portable INDEX folds YAML block-scalar descriptions (`>-`).
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        lf, crlf = Path(td) / "lf", Path(td) / "crlf"
+        lf.mkdir(); crlf.mkdir()
+        (lf / "SKILL.md").write_bytes(b"---\nname: x\n---\nbody\n")
+        (crlf / "SKILL.md").write_bytes(b"---\r\nname: x\r\n---\r\nbody\r\n")
+        if tree_hash(lf) != tree_hash(crlf):
+            problems.append("tree_hash: CRLF copy of a skill hashes differently (reads as edited)")
+    for sk in sorted(present):
+        d = _skill_description(sk)
+        if d[:1] in (">", "|"):
+            problems.append(f"portable INDEX description for {sk} is a YAML marker: {d!r}")
     overclaim = claimed - present
     if overclaim:
         problems.append(f"custom allowlist names a skill not on disk: {sorted(overclaim)}")
@@ -1083,6 +1233,12 @@ def selftest() -> int:
 
         sk = out / ".claude" / "skills"
         on_disk = {d.name for d in sk.iterdir() if d.is_dir()} if sk.is_dir() else set()
+
+        # A4: harness-internal eval prompts / decision logs never ship to a project.
+        leaked = sorted(str(p.relative_to(sk)) for p in sk.rglob("*")
+                        if p.name in SKILL_SHIP_IGNORE) if sk.is_dir() else []
+        if leaked:
+            problems.append(f"claude target shipped harness-internal files: {leaked[:3]}")
 
         # TEETH 1: ONLY selected packs materialized. A bmm/gds skill must be ABSENT.
         core_set = set(resolve_pack_skills("core", mmap, present))
@@ -1208,6 +1364,48 @@ def selftest() -> int:
             if e.code != 2:
                 problems.append(f"unknown target exit code {e.code}, expected 2")
 
+        # TEETH 9: re-install never silently wipes a local skill edit.
+        edit_victim = next(iter(sorted(expected & set(p.name for p in sk.iterdir()))), None)
+        if edit_victim:
+            again = argparse.Namespace(out=str(out), packs="core,tea",
+                                       targets="claude,codex", profile="civilian")
+            try:
+                with _quiet():
+                    do_install(again)  # unchanged tree -> must succeed
+            except SystemExit as e:
+                problems.append(f"re-install of an UNCHANGED project refused (exit {e.code})")
+            marker = "\n<!-- local edit (selftest) -->\n"
+            sm = sk / edit_victim / "SKILL.md"
+            sm.write_text(sm.read_text(encoding="utf-8") + marker, encoding="utf-8")
+            with _quiet():
+                dry = do_install(argparse.Namespace(**vars(again), dry_run=True))
+            if dry != 0 or marker not in sm.read_text(encoding="utf-8"):
+                problems.append("--dry-run failed or touched the edited skill")
+            try:
+                with _quiet(stderr=True):
+                    do_install(again)
+                problems.append("re-install OVERWROTE a locally edited skill without --force")
+            except SystemExit as e:
+                if e.code != 2:
+                    problems.append(f"edited-skill refusal exit code {e.code}, expected 2")
+            if marker not in sm.read_text(encoding="utf-8"):
+                problems.append("local skill edit was wiped by a refused re-install")
+            with _quiet():
+                do_install(argparse.Namespace(**vars(again), force=True))
+            if marker in sm.read_text(encoding="utf-8"):
+                problems.append("--force did not overwrite the edited skill")
+            # a pre-lock (legacy) install with a differing skill must also refuse
+            lock_path(out).unlink()
+            sm.write_text(sm.read_text(encoding="utf-8") + marker, encoding="utf-8")
+            try:
+                with _quiet(stderr=True):
+                    do_install(again)
+                problems.append("legacy install (no lock) overwrote a differing skill")
+            except SystemExit:
+                pass
+            with _quiet():
+                do_install(argparse.Namespace(**vars(again), force=True))
+
         # TEETH 8: a non-selected pack (e.g. bmm) is fully absent from <out>.
         if bmm_set and (bmm_set & on_disk):
             problems.append("bmm pack present despite not being selected")
@@ -1222,7 +1420,9 @@ def selftest() -> int:
         f"only-selected-packs verified [bmm/gds absent]; portable skills/ tree "
         f"+ INDEX.md for the codex target [evals stripped, fails closed on "
         f"deleted INDEX]; check fails closed on deleted skill, intruder skill, "
-        f"unknown pack, unknown target; manifest records the choices)"
+        f"unknown pack, unknown target; manifest records the choices; "
+        f"re-install keeps a locally edited skill unless --force, --dry-run "
+        f"writes nothing, a no-lock legacy install refuses too)"
     )
     return 0
 
@@ -1239,6 +1439,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--packs", help="comma-separated packs (default: interactive / core)")
     ap.add_argument("--targets", help="comma-separated targets (default: interactive / claude)")
     ap.add_argument("--profile", help=f"profile id (default {DEFAULT_PROFILE}); one of {', '.join(VALID_PROFILES)}")
+    ap.add_argument("--activation",
+                    help="activation profile id (core/activations); leaves out rules for "
+                         "surfaces that project type lacks. Default: the one in "
+                         "_workflow/boot.json, else keep every rule")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="show which skills would be added/updated/refused; write nothing")
+    ap.add_argument("--force", action="store_true",
+                    help="overwrite skills that were edited locally since install")
     ap.add_argument("--list-packs", action="store_true", help="list packs + skill counts and exit")
     ap.add_argument("--selftest", action="store_true", help="run built-in self-test and exit")
     return ap

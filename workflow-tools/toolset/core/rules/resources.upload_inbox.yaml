@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Files to or from the owner go to one known inbox per project, never into chat, with prefixed ids and a hash fingerprint file."

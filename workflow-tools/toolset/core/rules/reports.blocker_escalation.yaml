@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A blocker escalation states the blocker, why it blocks, whether it is mockable, what was tried, and the next step.

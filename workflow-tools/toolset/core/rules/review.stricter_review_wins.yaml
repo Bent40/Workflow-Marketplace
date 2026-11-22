@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Among review opinions pointing the same way at different strictness, the stricter one wins unless it harms the end result.

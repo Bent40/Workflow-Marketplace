@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: For long or multi-step autonomous work, keep a live user-visible task list with current statuses so progress is followable at a glance.

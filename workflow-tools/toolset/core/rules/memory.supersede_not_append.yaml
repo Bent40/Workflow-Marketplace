@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Persistent project facts supersede — record the new value (it closes the old) and retract a fact that stops holding; trust live recall.

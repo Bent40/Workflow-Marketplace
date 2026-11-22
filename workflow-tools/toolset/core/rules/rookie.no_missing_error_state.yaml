@@ -9,7 +9,6 @@ review_note: >-
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Handle loading, empty, and error states for async operations.

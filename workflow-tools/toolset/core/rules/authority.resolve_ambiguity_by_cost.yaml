@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Resolve ambiguity from context first; otherwise decide by cost and reversibility, and ask only as a multiple-choice question."

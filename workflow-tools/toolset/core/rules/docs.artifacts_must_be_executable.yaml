@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Every planning artifact must feed code, tests, a review checklist, user docs, or handoff — else it is ceremony.

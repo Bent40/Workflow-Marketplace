@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Reviews are input, not orders: adopt what is correct, push back in writing where you disagree, record both; among same-direction opinions prefer the stricter unless it harms the end result."

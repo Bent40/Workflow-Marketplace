@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Keep a silent running session log of each meaningful change; summarize it, don't dump it.

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: When a fresh structural map exists, query it for file:line targets before scanning the tree.

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: New tooling needs a clear trigger and a tight, non-overlapping scope.

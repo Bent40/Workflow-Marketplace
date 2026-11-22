@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Each project declares protected metrics that may never get worse on any test set; any rise triggers flag, re-test, roll back."

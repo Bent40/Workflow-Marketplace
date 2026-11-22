@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Stop and ask before high-impact or hard-to-reverse decisions.
@@ -14,6 +13,14 @@ full_text: |
   Stop and confirm with the human before a high-impact decision: architecture,
   security posture, data model / persistence, public API or contract,
   user-facing UX behavior, a destructive action, or anything hard to reverse.
+
+  ONE APPROVAL COVERS ONE IRREVERSIBLE STEP. Never batch two irreversible actions
+  behind a single confirmation, and never carry an approval forward to a second
+  action the human did not see when they gave it. Approval to deploy is not
+  approval to also migrate; approval to delete one thing is not approval to
+  delete its neighbour. If a step turns out to require a second irreversible
+  action to be useful, say so and ask again — the cost of a second question is
+  always lower than the cost of an unreviewed irreversible action.
 
   This is an authority boundary. The reversible, in-scope counterpart — what you
   may decide yourself — is authority.self_decide_reversible_details.

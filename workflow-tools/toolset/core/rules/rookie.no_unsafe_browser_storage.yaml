@@ -10,9 +10,9 @@ review_note: >-
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [ui]
 summary: Don't store sensitive data in localStorage or unflagged cookies.
 short_form: Keep secrets/tokens out of localStorage and unflagged cookies.
 full_text: |

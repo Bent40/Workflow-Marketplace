@@ -9,7 +9,7 @@ project directory: the **minimal civilian starter**. (The former `--secure` /
 
 | Invocation                         | Profile               | Emitted                                                   |
 |------------------------------------|-----------------------|-----------------------------------------------------------|
-| `wf scaffold --out DIR`            | `civilian`            | CLAUDE.md + README + .gitignore + .env.example + `_bmad/` config glue |
+| `wf scaffold --out DIR`            | `civilian`            | spine CLAUDE.md + `.claude/CLAUDE.generated.md` + README + .gitignore + .env.example + `_bmad/` config glue |
 | `--profile local-small-context`    | `local-small-context` | same files; CLAUDE.md is the small-context render         |
 
 The **CLAUDE.md** placed in the generated project is the rendered

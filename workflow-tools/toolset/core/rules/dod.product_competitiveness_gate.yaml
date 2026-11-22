@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Before done, check the product is competitive AND feels polished — not merely spec-compliant.

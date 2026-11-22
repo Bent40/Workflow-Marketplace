@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Prefer a fix that keeps the feature over disabling it; if you must disable, list exactly what is lost."

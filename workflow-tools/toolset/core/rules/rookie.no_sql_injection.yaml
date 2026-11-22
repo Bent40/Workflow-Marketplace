@@ -10,9 +10,9 @@ review_note: >-
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [service]
 summary: Never build queries by string concatenation — parameterize them.
 short_form: No string-built queries; use parameterized queries / safe query APIs.
 full_text: |

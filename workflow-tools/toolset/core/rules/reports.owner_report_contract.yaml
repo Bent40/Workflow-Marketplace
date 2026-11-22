@@ -1,0 +1,56 @@
+id: reports.owner_report_contract
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - copilot
+  - local
+summary: "Owner reports are short by default: a required core (bold outcome, confidence, action line, open threads) in the main chat, with detail only on request."
+short_form: 'Report in the MAIN chat, never only in a side thread. Required core, short by default: (1) bold one-line outcome; (2) "Confidence: N%" + what it rests on; (3) a line starting "🔴 Action required:" ("nothing right now" when empty) listing EVERY item owed by the owner; (4) "Open threads": one line per open thread, linked by title. Everything else (how, evidence, logs) only on request. Wrong earlier? Post a correction: what was wrong, the right figure, what it changes.'
+full_text: |
+  The owner reads reports between other work and skims them. A report they have
+  to dig through is a report they miss. Every report to the owner follows this
+  contract; reports.framing_standard is the frame it sits in.
+
+  WHERE — post every report in the MAIN chat (the owner's primary conversation,
+  e.g. a project's main/coordinator chat), never only inside a sub-thread or
+  side session the owner may not open. A sub-thread may hold the working detail;
+  the main chat carries the report.
+
+  REQUIRED CORE — short by default, in this order:
+
+  1. A one-line summary in **bold** that leads with the OUTCOME, not how you got
+     there.
+  2. "Confidence: N%" with what it rests on (what was measured, where it ran;
+     honesty.label_what_you_know).
+  3. A line that starts "🔴 Action required:". When nothing is needed, write
+     "🔴 Action required: nothing right now". List EVERY item the owner owes —
+     never summarise or truncate this list; items owed are the one place brevity
+     must not drop anything.
+  4. "Open threads" — the last section: each OPEN thread linked by its title,
+     with one line on what it is doing or waiting on. Leave closed threads out.
+     When there are none, write "Open threads: none". In a tool with no threads
+     (a single session), list the open work items / branches instead.
+
+  EXPAND ON REQUEST — the core is the whole report by default. Method, evidence,
+  logs, per-file detail and side notes are left out and given when the owner
+  asks ("more", "details on X"); a report may end the bold line or core with a
+  short pointer that more is available. Keep the core to a few short bullets
+  (aim for under ~10 lines / ~120 words before Open threads). Use plain words,
+  full sentences and short bullets. Attachments (files, screenshots, links)
+  carry detail without lengthening the text.
+
+  CORRECTIONS — if an earlier report was wrong, post a correction that states
+  what was wrong, the right figure, and what it changes. Do not silently edit
+  the old report.
+
+  Why: a second Workflow user found full reports too long to follow; the owner
+  misses replies left only in threads. The fix is a fixed, short core that is
+  always present plus detail on demand — not fewer required lines.
+see_also:
+  - reports.framing_standard
+  - reports.one_question_at_a_time
+  - honesty.label_what_you_know
+  - collab.owner_working_style

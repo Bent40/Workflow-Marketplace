@@ -66,6 +66,13 @@ Step kinds (in a flow file):
   reload / back              reload the page / browser back button
   snapshot [path]            re-mint @refs for the CURRENT page mid-flow (and
                              optionally write its outline to path)
+  assert_no_text <substring> fail if the text IS on the page (error banners,
+                             a deleted item that must be gone)
+  wait ms                    fixed pause, 1..30000 ms (prefer wait_for)
+  assert_value (selector|ref) + value|contains
+                             read an input's current value (exact or substring)
+  {{unique}}                 in any step text: one value unique to this run
+                             (sign-up usernames/emails that must not collide)
   assert_a11y [fail_on: [critical,serious]] [ignore: [rule-ids]] [tags: [wcag2aa]]
                              inject axe-core and FAIL on accessibility violations
                              at the given impact levels (FAILS CLOSED if axe can't
@@ -449,7 +456,16 @@ STEP_KINDS = (
     # double-clickers, hover menus, small screens, flaky networks, back-button use)
     "dblclick", "hover", "press", "select", "set_viewport", "set_offline",
     "reload", "back", "snapshot",
+    # gaps the Company Mode pilot testers had to work around (D, 2026-11-22):
+    # text that must NOT appear, a fixed pause, reading back an input's value.
+    # `{{unique}}` inside any step text is the unique-value helper (see _subst).
+    "assert_no_text", "wait", "assert_value",
 )
+
+# Longest fixed pause a flow may ask for. A wait is a smell (prefer wait_for);
+# the cap stops a typo (60000 meant as 60) from hanging a run.
+WAIT_MAX_MS = 30000
+UNIQUE_TOKEN = "{{unique}}"
 
 # Steps a USER performs — the honest "effort" a flow costs. Navigation (goto) is
 # counted separately (a typed URL is not an in-app click); waits, asserts,
@@ -588,6 +604,18 @@ def _validate_step_args(step: dict, idx: int) -> None:
         if ig is not None and not isinstance(ig, (list, str)):
             raise ValueError(f"step {idx}: {kind} `ignore` must be a string or "
                              f"list of strings")
+    elif kind == "assert_no_text":
+        if not (step.get("value") or step.get("text")):
+            raise ValueError(f"step {idx}: assert_no_text requires the text that must not appear")
+    elif kind == "wait":
+        ms = step.get("ms", step.get("value"))
+        if isinstance(ms, bool) or not isinstance(ms, int) or not 0 < ms <= WAIT_MAX_MS:
+            raise ValueError(f"step {idx}: wait requires ms as an integer 1..{WAIT_MAX_MS}")
+    elif kind == "assert_value":
+        if not (step.get("selector") or step.get("ref")):
+            raise ValueError(f"step {idx}: assert_value requires a selector or @ref")
+        if step.get("value") is None and step.get("contains") is None:
+            raise ValueError(f"step {idx}: assert_value requires value (exact) or contains")
     elif kind == "assert_a11y":
         # No required args. Optional fail_on / ignore / tags, each a string or list.
         for opt in ("fail_on", "ignore", "tags"):
@@ -619,18 +647,32 @@ def render_effort(e: dict) -> str:
 
 
 def make_result(idx: int, kind: str, status: str, detail: str = "") -> dict:
-    """Build one per-step result record. `status` is PASS or FAIL."""
+    """Build one per-step result record. `status` is PASS, FAIL or NOT_VERIFIED
+    (a step the run never reached because an earlier step failed)."""
     return {"step": idx, "kind": kind, "status": status, "detail": detail}
+
+
+def mark_unreached(results: list[dict], steps: list[dict]) -> list[dict]:
+    """After a stop-at-first-failure run, append a NOT_VERIFIED record for every
+    step the run never reached, so a failed run never reads shorter than its
+    flow (an 8-step flow that died at step 2 shows 1 PASS, 1 FAIL, 6 not
+    verified, not '1/2 steps'). Pure; mutates and returns `results`."""
+    for i in range(len(results) + 1, len(steps) + 1):
+        results.append(make_result(i, steps[i - 1].get("kind", "?"), "NOT_VERIFIED",
+                                   "not reached: an earlier step failed"))
+    return results
 
 
 def render_results(results: list[dict]) -> str:
     lines = []
     for r in results:
-        mark = "PASS" if r["status"] == "PASS" else "FAIL"
+        mark = r["status"] if r["status"] in ("PASS", "NOT_VERIFIED") else "FAIL"
         d = f"  — {r['detail']}" if r.get("detail") else ""
         lines.append(f"  [{r['step']:>2}] {mark}  {r['kind']}{d}")
     passed = sum(1 for r in results if r["status"] == "PASS")
-    lines.append(f"— {passed}/{len(results)} steps PASSED")
+    unreached = sum(1 for r in results if r["status"] == "NOT_VERIFIED")
+    tail = f" ({unreached} not verified)" if unreached else ""
+    lines.append(f"— {passed}/{len(results)} steps PASSED{tail}")
     return "\n".join(lines)
 
 
@@ -818,6 +860,7 @@ def run_flow(steps: list[dict], *, browse_dir: Path | None = None) -> tuple[list
                     results.append(make_result(i, kind, "FAIL", str(e)))
                     rc = 1
                     break  # stop at the first failure (happy-path runner)
+            mark_unreached(results, steps)
         finally:
             ctx.close()
     return results, rc
@@ -877,9 +920,33 @@ def _axe_summary(violations: list, fail_on, ignore) -> tuple[bool, str]:
     return True, f"no {sorted(fi)} a11y violations ({len(violations)} rule(s) flagged total)"
 
 
+def unique_value(seed: float | None = None) -> str:
+    """A value unique to this run (base-36 time + 4 random hex), for sign-up
+    usernames/emails that must not collide with an earlier run's."""
+    import secrets
+    import time
+    t = int((seed if seed is not None else time.time()) * 1000)
+    digits, n = "", t
+    while n:
+        n, r = divmod(n, 36)
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + digits
+    return f"{digits or '0'}{secrets.token_hex(2)}"
+
+
+def _subst(val, state: dict):
+    """Replace {{unique}} in a step's string value with the run's unique value
+    (one per run, so a later assert can find what an earlier fill typed)."""
+    if not isinstance(val, str) or UNIQUE_TOKEN not in val:
+        return val
+    if not state.get("unique"):
+        state["unique"] = unique_value()
+    return val.replace(UNIQUE_TOKEN, state["unique"])
+
+
 def _exec_step(page, refs: dict, step: dict, state: dict | None = None) -> str:
+    state = state if state is not None else {"console_errors": [], "failed_requests": []}
+    step = {k: _subst(v, state) for k, v in step.items()}
     kind = step["kind"]
-    state = state or {"console_errors": [], "failed_requests": []}
     if kind == "goto":
         url = step.get("value") or step.get("url")
         page.goto(url, wait_until="load")
@@ -965,6 +1032,27 @@ def _exec_step(page, refs: dict, step: dict, state: dict | None = None) -> str:
         if needle not in body and needle not in (page.inner_text("body") or ""):
             raise AssertionError(f"text {needle!r} not found on page")
         return f"found {needle!r}"
+    if kind == "assert_no_text":
+        needle = step.get("value") or step.get("text")
+        if needle in (page.inner_text("body") or ""):
+            raise AssertionError(f"text {needle!r} is on the page but must not be")
+        return f"absent {needle!r}"
+    if kind == "wait":
+        ms = int(step.get("ms", step.get("value")))
+        page.wait_for_timeout(ms)
+        return f"waited {ms} ms"
+    if kind == "assert_value":
+        target = step.get("selector") or step.get("ref")
+        got = _resolve_field(page, refs, target, "textbox").first.input_value(timeout=10000)
+        if step.get("value") is not None:
+            want = str(step["value"])
+            if got != want:
+                raise AssertionError(f"{target!r} value is {got!r}, expected {want!r}")
+            return f"{target!r} == {want!r}"
+        part = str(step["contains"])
+        if part not in got:
+            raise AssertionError(f"{target!r} value {got!r} does not contain {part!r}")
+        return f"{target!r} contains {part!r}"
     if kind == "assert_title":
         needle = step.get("value") or step.get("text")
         title = page.title()
@@ -1450,6 +1538,39 @@ def selftest() -> int:
     except Exception as e:
         problems.append(f"c: well-formed flow failed to parse: {e}")
 
+    # pilot-gap kinds: assert_no_text / wait / assert_value parse, and their bad
+    # shapes fail closed; {{unique}} gives one stable value per run.
+    try:
+        gsteps = parse_steps(
+            "- assert_no_text: Internal Server Error\n"
+            "- { kind: wait, ms: 500 }\n"
+            "- { kind: assert_value, selector: '#u', value: alice }\n"
+            "- { kind: assert_value, ref: '@e2', contains: '@' }\n")
+        if [x["kind"] for x in gsteps] != ["assert_no_text", "wait", "assert_value", "assert_value"]:
+            problems.append(f"c: pilot-gap kinds parsed wrong: {[x['kind'] for x in gsteps]}")
+    except Exception as e:
+        problems.append(f"c: pilot-gap kinds failed to parse: {e}")
+    for bad, why in (("- assert_no_text: ''\n", "empty assert_no_text"),
+                     ("- { kind: wait, ms: 0 }\n", "zero wait"),
+                     ("- { kind: wait, ms: 999999 }\n", "wait over the cap"),
+                     ("- { kind: wait, ms: '5' }\n", "non-integer wait"),
+                     ("- { kind: assert_value, selector: '#u' }\n", "assert_value without value"),
+                     ("- { kind: assert_value, value: x }\n", "assert_value without target")):
+        try:
+            parse_steps(bad)
+            problems.append(f"c: {why} did not fail closed")
+        except ValueError:
+            pass
+    st: dict = {}
+    a = _subst("user-{{unique}}", st)
+    b = _subst("{{unique}}@example.com", st)
+    if UNIQUE_TOKEN in a or a[5:] != b.split("@")[0] or len(st.get("unique", "")) < 8:
+        problems.append(f"c: {{{{unique}}}} not one stable value per run: {a!r} {b!r}")
+    if _subst("plain", {}) != "plain" or _subst(5, {}) != 5:
+        problems.append("c: _subst changed a value without the token")
+    if unique_value(1.0) == unique_value(1.0):
+        problems.append("c: unique_value has no random part (two runs could collide)")
+
     # JSON form also parses (the parser must accept JSON too).
     try:
         js = parse_steps('[{"kind": "goto", "value": "http://a"}, {"assert_title": "X"}]')
@@ -1554,6 +1675,15 @@ def selftest() -> int:
                 problems.append("d: render_results missing PASS/FAIL rows")
             if "1/2 steps PASSED" not in rendered:
                 problems.append("d: render_results wrong pass count")
+            # A8: steps after the first failure are reported NOT_VERIFIED, not dropped
+            flow = [{"kind": "goto"}, {"kind": "assert_text"},
+                    {"kind": "click"}, {"kind": "screenshot"}]
+            full = mark_unreached(list(results), flow)
+            if [r["status"] for r in full] != ["PASS", "FAIL", "NOT_VERIFIED", "NOT_VERIFIED"]:
+                problems.append(f"d: mark_unreached wrong statuses: {full}")
+            r2 = render_results(full)
+            if "1/4 steps PASSED (2 not verified)" not in r2 or "NOT_VERIFIED  click" not in r2:
+                problems.append(f"d: render_results hides unreached steps: {r2}")
 
             # @ref map round-trip through the on-disk refs.json
             ref_map = {"@e1": {"role": "button", "name": "Sign in"},

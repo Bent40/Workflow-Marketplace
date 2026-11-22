@@ -10,7 +10,6 @@ review_note: >-
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Validate user-facing inputs before trusting or persisting them.

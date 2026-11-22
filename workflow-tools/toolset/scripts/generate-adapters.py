@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""generate-adapters.py — cross-agent adapter prototype (Phase 1–4A.5 + Gemini).
+"""generate-adapters.py — cross-agent adapter prototype (Phase 1–4A.5).
 
 Renders the universal rule files in core/rules/*.yaml into per-(profile, target)
 instruction files under adapters/<profile>/<target>/. A deliberately narrow
@@ -74,6 +74,8 @@ KNOWN_SEVERITIES = ("critical", "high", "medium", "low")
 # Fixed path-group vocabulary (RD-2). A rule's path_group, and every group
 # defined in core/path-groups.yaml, must be one of these.
 KNOWN_PATH_GROUPS = ("backend", "frontend", "tests", "security", "docs")
+# Keep in sync with scripts/_rule_traits.py KNOWN_TRAITS.
+KNOWN_TRAITS = ("ui", "service", "deploy")
 KNOWN_CAPABILITIES = ("subagents", "bmad_skills", "hooks", "mcp", "repo_editing",
                       "agents_md", "repo_guidance", "github_native",
                       "path_instructions", "context_file", "small_context",
@@ -192,6 +194,16 @@ def load_rules(known_targets: set[str],
             _die(f"{path.name}: unknown required capability(ies): "
                  f"{', '.join(unknown_caps)} (known: {', '.join(KNOWN_CAPABILITIES)})")
         rule["requires_capabilities"] = reqs
+        # Optional requires_traits (A3): the project surfaces a rule is about.
+        # Rendering is unchanged; wf scaffold/install drop the rule from a
+        # project whose activation profile lacks every listed trait.
+        traits = rule.get("requires_traits", []) or []
+        if not isinstance(traits, list):
+            _die(f"{path.name}: requires_traits must be a list")
+        unknown_traits = [t for t in traits if t not in KNOWN_TRAITS]
+        if unknown_traits:
+            _die(f"{path.name}: unknown trait(s) in requires_traits: "
+                 f"{', '.join(map(str, unknown_traits))} (known: {', '.join(KNOWN_TRAITS)})")
         # Optional path_group: routes the rule out of the repo-wide file into a
         # path-scoped surface (Copilot today). Must be a defined group.
         pg = rule.get("path_group")
@@ -555,21 +567,6 @@ def render_copilot_review_scoped(rules: list[dict], profile: dict, group: str,
     return "\n".join(out).rstrip("\n") + "\n"
 
 
-def render_gemini_md(rules: list[dict], profile: dict) -> str:
-    out = _banner_lines() + [
-        "",
-        "# GEMINI.md",
-        "",
-        f"Context for the Gemini CLI in this repository. Profile: "
-        f"**{profile['id']}**. Markdown context file, per the GEMINI.md "
-        f"convention (hierarchically loaded as model memory).",
-        "",
-    ]
-    out += _render_note_block(profile)
-    out += _heading_block(rules, compact=profile.get("compact", False))
-    return "\n".join(out).rstrip("\n") + "\n"
-
-
 # --- local target: three role-specific surfaces (small-context friendly) ------
 # Local/small-context models get terse, role-separated prompts rather than one
 # flat file: SYSTEM (always-on operating rules), TASK (the microtask packet
@@ -770,7 +767,6 @@ TARGETS = {
     "claude": _emit_single("claude/CLAUDE.generated.md", render_claude),
     "codex": _emit_codex,
     "copilot": _emit_copilot,
-    "gemini": _emit_single("gemini/GEMINI.md", render_gemini_md),
     "local": _emit_local,
 }
 

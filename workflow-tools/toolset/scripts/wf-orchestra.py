@@ -910,7 +910,7 @@ def _extract_json_verdict(raw: str) -> dict:
     s = raw.strip()
     # Drop surrounding markdown code fences if present.
     s = re.sub(r"```(?:json)?", "", s)
-    candidates: list[str] = []
+    candidates: list[tuple[str, int]] = []  # (balanced text, end offset)
     for st in (i for i, c in enumerate(s) if c == "{"):
         depth = 0
         for j in range(st, len(s)):
@@ -919,23 +919,42 @@ def _extract_json_verdict(raw: str) -> dict:
             elif s[j] == "}":
                 depth -= 1
                 if depth == 0:
-                    candidates.append(s[st:j + 1])
+                    candidates.append((s[st:j + 1], j + 1))
                     break
+    # A verdict-shaped fragment AFTER the chosen object means the judge's FINAL
+    # verdict was truncated/malformed (e.g. a draft, then a cut-off final). The
+    # earlier draft must NOT win (Inspect AI 0.3.288 fixed the same bug): recover
+    # from the trailing fragment below, or fail closed.
+    later_verdict = re.compile(r'"passed"\s*:')
+
+    def _superseded(end: int) -> bool:
+        return bool(later_verdict.search(s, end))
+
     # Prefer the last balanced object carrying the verdict keys; else any dict.
-    for cand in reversed(candidates):
+    tail_from = None
+    for cand, end in reversed(candidates):
         try:
             d = json.loads(cand)
         except (json.JSONDecodeError, ValueError):
             continue
         if isinstance(d, dict) and "passed" in d and "total" in d:
+            if _superseded(end):
+                tail_from = end
+                break
             return d
-    for cand in reversed(candidates):
-        try:
-            d = json.loads(cand)
-        except (json.JSONDecodeError, ValueError):
-            continue
-        if isinstance(d, dict):
-            return d
+    if tail_from is None:
+        for cand, end in reversed(candidates):
+            try:
+                d = json.loads(cand)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if isinstance(d, dict):
+                if _superseded(end):
+                    tail_from = end
+                    break
+                return d
+    if tail_from is not None:
+        s = s[tail_from:]  # recover ONLY from the later (final) verdict fragment
     # Fallback: the judge emitted the canonical numeric verdict but the JSON is not
     # a balanced/parseable object — typically a truncated response (no closing brace)
     # or an unescaped quote/newline/brace inside `notes`. `passed`/`total` are the
@@ -1777,6 +1796,18 @@ def selftest() -> int:
     cv = _extract_json_verdict(chatty)
     if (int(cv["passed"]), int(cv["total"]), cv.get("notes")) != (5, 5, "all ok"):
         problems.append(f"chatty valid verdict mis-parsed (fallback hijacked a good parse?): {cv}")
+    # A complete DRAFT verdict followed by a truncated FINAL verdict must score the
+    # final one (recovered), never the draft (Inspect AI 0.3.288 bug class).
+    draft_then_cut = ('Draft: {"passed": 5, "total": 5, "notes": "draft"}\n'
+                      'Final: {"passed": 3, "total": 5, "notes": "missed the edge c')
+    dv = _extract_json_verdict(draft_then_cut)
+    if (int(dv["passed"]), int(dv["total"])) != (3, 5):
+        problems.append(f"draft verdict beat a truncated final verdict: {dv}")
+    try:
+        _extract_json_verdict('{"passed": 5, "total": 5} then {"passed": oops')
+        problems.append("unrecoverable final verdict after a draft did NOT fail closed")
+    except ValueError:
+        pass
     try:
         _extract_json_verdict("the model seemed fine to me")
         problems.append("verdict parser did NOT fail closed on a response carrying no verdict")

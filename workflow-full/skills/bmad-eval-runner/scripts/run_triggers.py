@@ -42,6 +42,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from utils import (  # noqa: E402
+    ISOLATION_ENV,
+    run_provenance,
     new_run_id,
     parse_skill_md,
     read_json,
@@ -141,7 +143,10 @@ def parse_stream_for_trigger(buffer: str, clean_name: str) -> tuple[bool | None,
 
 
 def run_query_local(query: str, skill_name: str, description: str,
-                    workspace_root: Path, timeout: int) -> bool:
+                    workspace_root: Path, timeout: int) -> bool | None:
+    """True/False = triggered or not; None = claude produced NO output at all
+    (crashed, refused a flag, no auth). A run that never ran is not a 'did not
+    trigger' — counting it as one turns every should-not-trigger query green."""
     workspace_root.mkdir(parents=True, exist_ok=True)
     home_dir = workspace_root / ".home"
     (home_dir / ".claude").mkdir(parents=True, exist_ok=True)
@@ -158,6 +163,7 @@ def run_query_local(query: str, skill_name: str, description: str,
         "CLAUDE_CONFIG_DIR": str(home_dir / ".claude"),
         "PATH": os.environ.get("PATH", ""),
         "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY", ""),
+        **ISOLATION_ENV,
     }
 
     cmd = [
@@ -177,6 +183,7 @@ def run_query_local(query: str, skill_name: str, description: str,
             env=env,
         )
         buffer = ""
+        got_output = False
         triggered: bool | None = None
         start = time.time()
         try:
@@ -184,12 +191,14 @@ def run_query_local(query: str, skill_name: str, description: str,
                 if proc.poll() is not None:
                     rest = proc.stdout.read()
                     if rest:
+                        got_output = True
                         buffer += rest.decode("utf-8", errors="replace")
                     break
                 chunk = proc.stdout.read1(8192) if hasattr(proc.stdout, "read1") else proc.stdout.read(8192)
                 if not chunk:
                     time.sleep(0.05)
                     continue
+                got_output = True
                 buffer += chunk.decode("utf-8", errors="replace")
                 decided, buffer = parse_stream_for_trigger(buffer, clean_name)
                 if decided is not None:
@@ -199,6 +208,8 @@ def run_query_local(query: str, skill_name: str, description: str,
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+        if not got_output:
+            return None
         if triggered is None:
             decided, _ = parse_stream_for_trigger(buffer + "\n", clean_name)
             triggered = bool(decided)
@@ -211,7 +222,7 @@ def run_query_local(query: str, skill_name: str, description: str,
 
 
 def run_query_docker(query: str, skill_name: str, description: str,
-                     workspace_root: Path, timeout: int) -> bool:
+                     workspace_root: Path, timeout: int) -> bool | None:
     workspace_root.mkdir(parents=True, exist_ok=True)
     unique = uuid.uuid4().hex[:8]
     skills_in = workspace_root / "skills_in"
@@ -247,6 +258,7 @@ claude -p "$EVAL_QUERY" \\
         "-v", f"{skills_in}:/skills:ro",
         "-v", f"{output_dir}:/output",
         "-e", "ANTHROPIC_API_KEY",
+        "-e", "CLAUDE_CODE_FORK_SUBAGENT=0",
         "-e", f"EVAL_QUERY={query}",
     ]
     if creds_dir:
@@ -259,8 +271,8 @@ claude -p "$EVAL_QUERY" \\
         pass
 
     stream_file = output_dir / "stream.jsonl"
-    if not stream_file.is_file():
-        return False
+    if not stream_file.is_file() or stream_file.stat().st_size == 0:
+        return None  # claude never ran / printed nothing: an error, not a non-trigger
     decided, _ = parse_stream_for_trigger(stream_file.read_text(encoding="utf-8", errors="replace") + "\n", clean_name)
     return bool(decided)
 
@@ -304,12 +316,12 @@ def main() -> int:
 
     runner = run_query_docker if args.isolation == "docker" else run_query_local
 
-    def run_one(idx: int, q: dict, run_idx: int) -> tuple[int, bool]:
+    def run_one(idx: int, q: dict, run_idx: int) -> tuple[int, bool | None]:
         ws = run_dir / "queries" / f"q{idx:03d}-r{run_idx}"
         triggered = runner(q["query"], skill_name, description, ws, args.timeout)
         return idx, triggered
 
-    per_query: dict[int, list[bool]] = {}
+    per_query: dict[int, list[bool | None]] = {}
     if not args.quiet:
         print(f"[run_triggers] {len(queries)} queries × {args.runs_per_query} runs, isolation={args.isolation}", file=sys.stderr)
 
@@ -328,10 +340,14 @@ def main() -> int:
 
     results = []
     for idx, q in enumerate(queries):
-        triggers = per_query.get(idx, [])
+        raw = per_query.get(idx, [])
+        triggers = [t for t in raw if t is not None]
+        errored = len(raw) - len(triggers) + (args.runs_per_query - len(raw))
         rate = (sum(triggers) / len(triggers)) if triggers else 0.0
         should = bool(q["should_trigger"])
-        if should:
+        if not triggers:
+            passed = False  # no run produced output: unmeasured, never a pass
+        elif should:
             passed = rate >= args.threshold
         else:
             passed = rate < args.threshold
@@ -341,12 +357,14 @@ def main() -> int:
             "trigger_rate": rate,
             "triggers": int(sum(triggers)),
             "runs": len(triggers),
+            "errored_runs": errored,
             "pass": passed,
         })
 
     output = {
         "run_id": run_id,
         "completed_at": utc_now_iso(),
+        "provenance": run_provenance(),
         "skill_name": skill_name,
         "description": description,
         "isolation": args.isolation,
@@ -355,10 +373,16 @@ def main() -> int:
             "total": len(results),
             "passed": sum(1 for r in results if r["pass"]),
             "failed": sum(1 for r in results if not r["pass"]),
+            "errored_runs": sum(r["errored_runs"] for r in results),
         },
     }
     write_json(run_dir / "triggers-result.json", output)
     print(json.dumps(output, indent=2))
+    if output["summary"]["errored_runs"]:
+        print(f"[run_triggers] {output['summary']['errored_runs']} run(s) produced no claude "
+              "output (crash, refused flag, or no auth) — those queries are UNMEASURED, "
+              "not passed", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Score each review finding for confidence and scope to the change — but never threshold-suppress a binary security/honesty bar.

@@ -10,6 +10,7 @@ user_name: '{{user_name}}'
 date: '{{date}}'
 web_research_enabled: true
 source_verification: true
+prior_knowledge_section: required # see prior-knowledge.md; checked by scripts/check_prior_knowledge.py
 ---
 
 # Research Report: {{research_type}}
@@ -27,3 +28,10 @@ source_verification: true
 ---
 
 <!-- Content will be appended sequentially through research workflow steps -->
+
+<!-- REQUIRED LAST SECTION, written at completion (final step) per prior-knowledge.md:
+## What you need to know to run this with me
+### Tier 1 — To supervise   (3-7 concepts: What it is / Why it matters here / Where)
+### Tier 2 — To audit       (every load-bearing claim: Claim / Rests on / Inputs for calculations / Check it yourself (<15 min) / Confidence / Wrong if)
+### Tier 3 — To go deep     (optional, one line per topic)
+The output fails `scripts/check_prior_knowledge.py check` without it. Keep it the last "##" section. -->

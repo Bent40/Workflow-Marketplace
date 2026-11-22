@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Use pro/con analysis for meaningful tradeoffs, not for trivial local choices.

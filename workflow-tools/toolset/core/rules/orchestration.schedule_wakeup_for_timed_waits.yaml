@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 summary: "A thread waiting on something with a known or estimated time schedules a standalone wake-up for that time."
 short_form: "Waiting on something with a known/estimated time (reservation end, training run, CI, a deadline you gave, a window to act in) → schedule a wake-up at that time with the action in the prompt. The prompt must be standalone. Sleeping on a timed window is a defect."

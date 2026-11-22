@@ -45,6 +45,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from utils import (  # noqa: E402
+    ISOLATION_ENV,
+    run_provenance,
     apply_setup_overlay,
     discover_setup_dirs,
     new_run_id,
@@ -144,6 +146,7 @@ def run_eval_local(
         "CLAUDE_CONFIG_DIR": str(home_dir / ".claude"),
         "PATH": os.environ.get("PATH", ""),
         "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY", ""),
+        **ISOLATION_ENV,
     }
 
     cmd = [
@@ -269,6 +272,7 @@ rsync -a --exclude=.claude --exclude=node_modules --exclude=.git \
         "-v", f"{skill_path}:/skill_src:ro",
         "-v", f"{eval_dir}:/output",
         "-e", "ANTHROPIC_API_KEY",
+        "-e", "CLAUDE_CODE_FORK_SUBAGENT=0",
         "-e", f"EVAL_PROMPT={eval_item['prompt']}",
         "-e", f"SKILL_SRC=/skill_src",
         "-e", f"SKILL_NAME={skill_name}",
@@ -477,6 +481,7 @@ def main() -> int:
     summary = {
         "run_id": run_id,
         "completed_at": utc_now_iso(),
+        "provenance": run_provenance(),
         "total": len(evals),
         "executed": len(results),
         "exec_failures": sum(1 for r in results if r.get("return_code") != 0),

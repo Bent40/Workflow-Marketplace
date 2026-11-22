@@ -5,19 +5,48 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 requires_capabilities:
   - subagents
 summary: One builder owns integration; use subagents mainly for independent REVIEW, tiered and budgeted.
-short_form: Default to a single builder; add subagents as tiered, budgeted REVIEW gates — tiny tier reviews via inline checklist (no spawned reviewer), and never parallel feature building.
+short_form: Default to a single builder; add subagents as tiered, budgeted REVIEW gates — tiny tier reviews via inline checklist (no spawned reviewer). Parallel BUILD is a gated exception, allowed only on a frozen contract with provably disjoint, wave-ordered claims and one integrator.
 full_text: |
-  Subagents are highest-leverage as independent REVIEW gates, not as parallel
-  builders. Splitting the BUILD across agents on tightly-coupled layers (frontend
-  / backend / tests that share live contracts) tends to create integration churn
-  and mismatch bugs; only parallelize the build when the project has cleanly
-  separable modules with stable contracts. DEFAULT: one main builder owns
-  integration and verifies every helper's claims against ground truth.
+  Subagents are highest-leverage as independent REVIEW gates. Splitting the BUILD
+  across agents on tightly-coupled layers (frontend / backend / tests that share
+  live contracts) creates integration churn and mismatch bugs, so the DEFAULT
+  stands: one main builder owns integration and verifies every helper's claims
+  against ground truth.
+
+  PARALLEL BUILD IS A GATED EXCEPTION, NOT A DEFAULT. Spawn concurrent BUILDER
+  subagents only when all four conditions hold. Check them explicitly and state
+  the check before launching — an unstated gate is an ungated fan-out:
+    1. CONTRACT FROZEN — the contract the builders code against (data model, API
+       surface, types/schema) is already written and agreed
+       (design.data_model_contract_first). Builders CONSUME it; none may change
+       it mid-wave. A contract still in motion means sequential.
+    2. PROVABLY DISJOINT — each builder's write scope is a path-glob claim and no
+       two claims intersect (collab.shared_file_lock; `wf lock claim <glob>`,
+       then `wf lock check` before launch). Intersecting globs, or a cross-cutting
+       shared file (dependency manifest, migration, central router, base schema),
+       drop that file back to sequential under a narrow, short-lived file claim —
+       never a concurrent edit. "Probably disjoint" is not disjoint.
+    3. WAVE-ORDERED — dependencies are expressed as waves, not hoped for
+       (`wf split-task` `[depends-on:]`/`[P]`). Work inside one wave is
+       independent by construction; the next wave starts only once the current
+       wave is integrated AND verified. A circular or unsatisfiable dependency
+       fails closed — do not hand-resolve it to keep the fan-out alive.
+    4. ONE INTEGRATOR — the main agent still owns integration, verification and
+       the final report (authority.main_agent_owns_scope_and_final_report). No
+       builder integrates another builder's output; helpers never spawn helpers.
+  If any condition fails, build sequentially. Releasing the claims
+  (`wf lock release`) is part of landing the work, not an afterthought.
+  (History: parallel BUILD was banned outright after it drove integration churn.
+  The ban is replaced by this gate because the measured failure mode was
+  UNCONSTRAINED fan-out, not concurrency as such — the four conditions are what
+  make the difference checkable instead of a matter of taste. The cost ceiling
+  still binds: a permitted parallel build is still budgeted under
+  orchestration.cost_governor and capped by the size mode in
+  gating.right_size_process_to_project.)
 
   Tier the review by risk AND project size — do not jump to the expensive tier:
     - Tier 1 — a checklist self-review (no subagent).

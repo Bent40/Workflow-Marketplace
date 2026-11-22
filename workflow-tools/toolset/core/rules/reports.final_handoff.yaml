@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A final handoff separates completed, validated, not-validated, changes, risks, deferrals, and next action.

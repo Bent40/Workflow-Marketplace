@@ -7,6 +7,9 @@ id: library
 summary: Reusable library / package / SDK — API-stability- and docs-sensitive.
 intent_keywords: [library, package, sdk, framework, npm package, pypi]
 stack_hints: [python, node, rust, go]
+# A3: project surfaces; rules needing a trait the project lacks are left out
+# of its generated rulebook (scripts/_rule_traits.py). No key = no filtering.
+traits: []
 packs: [core, bmm, tea]
 default_size: small
 entry_skills:

@@ -7,6 +7,9 @@ id: research-report
 summary: Research deliverable — domain/market/technical research with graded evidence.
 intent_keywords: [research, report, market analysis, study, competitive landscape, state of the art]
 stack_hints: []
+# A3: project surfaces; rules needing a trait the project lacks are left out
+# of its generated rulebook (scripts/_rule_traits.py). No key = no filtering.
+traits: []
 packs: [core, bmm, cis]
 default_size: small
 entry_skills:

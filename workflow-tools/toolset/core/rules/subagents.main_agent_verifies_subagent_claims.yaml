@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 requires_capabilities:
@@ -19,5 +18,5 @@ full_text: |
   summary.
 
   This rule requires the `subagents` capability, so it renders ONLY into targets
-  that actually have a subagent mechanism (Claude Code) — not Codex/Copilot/
-  Gemini, which would otherwise receive guidance they cannot act on.
+  that actually have a subagent mechanism (Claude Code) — not Codex/Copilot,
+  which would otherwise receive guidance they cannot act on.

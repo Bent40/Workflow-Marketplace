@@ -10,9 +10,9 @@ review_note: >-
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [service]
 summary: Protected routes and actions must enforce authentication and authorization.
 short_form: Don't leave protected routes/actions without an auth check.
 full_text: |

@@ -20,7 +20,7 @@ Give each agent the objective, their persona, and the room so far — what the u
 
 Trust their *thinking*: let them decide what to read and how to reach a view; don't script their substance with do-and-don't checklists — that's what produces lifeless blobs. But hold the *form*: a length cap (usually a sentence or three) and the instruction to react to what was just said rather than file a report. Constraining length and stance protects the conversation; constraining their reasoning kills it. Stay in character throughout; a persona goes long only when the user asked it to dig in.
 
-Run them in parallel for independent first-takes; run them sequentially when you want them reacting to each other's actual words. Keep it to a few voices a round — more reads as a crowd, not a conversation.
+For a blind or independent round (first-takes, Company Mode testers and designers), spawn each agent fresh with only its brief: a named agent type, never a fork that inherits this whole conversation (Claude Code forks by default unless `CLAUDE_CODE_FORK_SUBAGENT=0`). A forked agent has already read the others' views, so its "independent" take isn't. Run them in parallel for independent first-takes; run them sequentially when you want them reacting to each other's actual words. Keep it to a few voices a round — more reads as a crowd, not a conversation.
 
 ## Weave the replies into one conversation
 

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Write behavioral acceptance criteria in EARS form so each one is unambiguous and traceable to a test.

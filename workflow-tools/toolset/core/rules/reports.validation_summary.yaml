@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A validation-only report states what was checked, how, the result per claim, and what could not be verified.

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "A measured result involving randomness is reported as a mean over N runs with N and the spread stated."

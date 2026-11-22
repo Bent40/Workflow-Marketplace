@@ -7,6 +7,9 @@ id: web-design
 summary: Design-first web work — WDS trigger-mapped scenarios into a design system.
 intent_keywords: [design, landing page, ui design, design system, brand site, visual design]
 stack_hints: [figma, tailwind, css]
+# A3: project surfaces; rules needing a trait the project lacks are left out
+# of its generated rulebook (scripts/_rule_traits.py). No key = no filtering.
+traits: [ui]
 packs: [core, wds]
 default_size: small
 entry_skills:

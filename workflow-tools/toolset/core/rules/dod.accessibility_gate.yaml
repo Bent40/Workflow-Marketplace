@@ -5,9 +5,9 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [ui]
 summary: A meaningful UI passes an accessibility gate; drag/drop and custom controls need keyboard equivalents.
 short_form: Run the a11y checklist; mirror drag/drop with buttons; for serious apps run axe/Playwright a11y checks.
 full_text: |

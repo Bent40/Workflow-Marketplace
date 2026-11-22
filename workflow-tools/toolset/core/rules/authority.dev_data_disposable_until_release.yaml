@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Until the owner declares a release, development and test data is disposable; after it, treat it as precious."

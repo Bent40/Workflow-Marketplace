@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 requires_capabilities:
   - subagents
@@ -26,6 +25,18 @@ full_text: |
     - Resolve each suspect to a real terminal state from ground truth (repo/PR/CI
       state, the artifact on disk, the suite) and then reconcile: a finished child
       is closed out; a confirmed orphan is terminated/requeued.
+  A CAPACITY INTERRUPTION IS NOT A TERMINAL STATE. When children stop because a
+  usage/rate window was exhausted rather than because the work ended, keep the
+  interrupted tasks on the ledger as UNRESOLVED and resume from where each one
+  actually stopped — do not silently restart their work from scratch, and do not
+  quietly drop them. Resuming still goes through reconciliation first: establish
+  each task's real terminal state from ground truth BEFORE relaunching, because a
+  child that finished just before the window closed will otherwise have its work
+  redone (or worse, redone differently). While near a limit, stop opening new
+  agents and report the remaining task list instead of starting work that will be
+  cut off mid-flight; where the tail is small and mechanical, finishing it inline
+  beats spawning a child that may die holding it.
+
   scripts/subagent-sweep.sh implements this: it classifies transcripts active /
   went-quiet / dormant and lists suspects to reconcile. Run it (or its --alert Stop
   hook) at every stop spot. This operationalizes the CLAUDE.md re-checking-watcher

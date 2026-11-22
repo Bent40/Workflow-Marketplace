@@ -1,0 +1,29 @@
+id: honesty.label_what_you_know
+scope: universal
+severity: high
+activation: default
+applies_to:
+  - claude
+  - codex
+  - copilot
+  - local
+summary: "Label every number assumed, chosen or measured; say what is a guess, unchecked or measured and where it ran; never claim feel or fun — show the owner what to look at."
+short_form: 'Tag every number ASSUMED / CHOSEN / MEASURED. Say plainly what is a guess, what is unchecked, what was measured and WHERE it ran. Never claim something "feels good" — the owner judges feel and fun; tell them what to look at and push the file, screenshot or video they need, at real size, the way they will really see it.'
+full_text: |
+  The owner must be able to tell, line by line, how much weight a statement can
+  carry.
+
+  - Every number is labelled: ASSUMED (taken without checking), CHOSEN (a
+    default you picked — say it is tunable), or MEASURED (observed; say where
+    and how it ran, e.g. "measured: CI run 812", "measured: local, 3 runs").
+  - Say plainly what is a guess, what is unchecked, and what was measured.
+    "Code complete" is not "validated live" (honesty.no_fake_green).
+  - Feel, fun, look and taste are the owner's call. Never claim something feels
+    good or looks right; tell them what to look at and where.
+  - Show things the way the owner will really see them: in the product, at real
+    size, on the real target. Push any file, screenshot or video they need in
+    order to judge (dod.real_browser_e2e_for_ui for UI).
+see_also:
+  - honesty.no_fake_green
+  - quality.report_spread_not_points
+  - reports.owner_report_contract

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Be the ambient front door — classify every task and route it to the right-sized workflow without being told, auto-doing cheap passes and one-line-offering consequential ones.

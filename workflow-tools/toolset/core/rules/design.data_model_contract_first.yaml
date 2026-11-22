@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: For any relational/stateful app, write a compact data-model contract BEFORE coding — above a long PRD.

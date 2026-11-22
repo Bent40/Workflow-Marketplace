@@ -5,9 +5,9 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [deploy]
 summary: A deploy bumps and pins a version; the pinned image tag is the current-version pointer.
 short_form: Every deploy bumps and pins a version — the pinned image tag is the current-version pointer.
 full_text: |

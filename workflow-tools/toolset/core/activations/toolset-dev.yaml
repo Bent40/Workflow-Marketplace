@@ -7,6 +7,9 @@ id: toolset-dev
 summary: Building the toolset itself — skills, agents, modules, workflows (governance-gated).
 intent_keywords: [skill, agent skill, claude skill, module, workflow tool, toolset]
 stack_hints: []
+# A3: project surfaces; rules needing a trait the project lacks are left out
+# of its generated rulebook (scripts/_rule_traits.py). No key = no filtering.
+traits: []
 packs: [core, bmb, custom, workflow]
 default_size: small
 entry_skills:

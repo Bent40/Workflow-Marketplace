@@ -5,9 +5,9 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [ui]
 summary: User-facing strings use the project's configured UI language; code and docs stay English.
 short_form: User-facing strings use the project's configured UI language; identifiers, comments, API fields, docs stay English.
 full_text: |

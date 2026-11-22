@@ -7,6 +7,9 @@ id: api-service
 summary: API / backend service — contract-shaped, data-bearing, no UI surface.
 intent_keywords: [api, backend, service, rest, graphql, microservice, endpoint, server]
 stack_hints: [fastapi, django, flask, express, fastify, go, rails, spring, nestjs, nextjs-headless]
+# A3: project surfaces; rules needing a trait the project lacks are left out
+# of its generated rulebook (scripts/_rule_traits.py). No key = no filtering.
+traits: [service, deploy]
 packs: [core, bmm, tea]
 default_size: medium
 entry_skills:

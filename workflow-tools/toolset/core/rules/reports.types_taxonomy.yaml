@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: One catalog of the report TYPES and when each applies, tying every reports.* contract together under the shared frame.
@@ -19,7 +18,7 @@ full_text: |
     advanced, what (if anything) is needed from you. The default type when no more
     specific one applies. Uses the markers directly (reports.framing_standard).
   - Action-Required — the point of the reply is that the user must act: the
-    "🔴 Action required (you)" items are the payload. Enumerate each item.
+    "🔴 Action required:" items are the payload. Enumerate each item.
   - Decision — a choice is presented for the user to make → see
     reports.decision_recommendation (decision · options w/ pro·con · recommendation
     · who decides). Pair with the ⏸️ marker.
@@ -44,7 +43,7 @@ full_text: |
   Scope-Change); when so, lead with the most action-bearing type in the header and
   fold the others in. Whatever the type, the reply is presented in the standard
   frame (reports.framing_standard) and ALWAYS carries the explicit
-  "🔴 Action required (you)" line. Standardize the type catalog and routing, not
+  "🔴 Action required:" line. Standardize the type catalog and routing, not
   the exact wording.
 see_also:
   - reports.framing_standard

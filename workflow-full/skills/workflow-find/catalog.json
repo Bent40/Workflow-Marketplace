@@ -306,7 +306,7 @@
     },
     {
       "id": "bmad-domain-research",
-      "description": "Conduct domain and industry research. Use when the user says wants to do domain research for a topic or industry",
+      "description": "Conduct domain and industry research. Use when the user says wants to do domain research for a topic or industry. Also use to teach an item from the Prior Knowledge section of a research document (teach action)",
       "plugins": [
         "workflow-method",
         "workflow-full"
@@ -377,7 +377,7 @@
     },
     {
       "id": "bmad-market-research",
-      "description": "Conduct market research on competition and customers. Use when the user says they need market research",
+      "description": "Conduct market research on competition and customers. Use when the user says they need market research. Also use to teach an item from the Prior Knowledge section of a research document (teach action)",
       "plugins": [
         "workflow-method",
         "workflow-full"
@@ -521,7 +521,7 @@
     },
     {
       "id": "bmad-technical-research",
-      "description": "Conduct technical research on technologies and architecture. Use when the user says they would like to do or produce a technical research report",
+      "description": "Conduct technical research on technologies and architecture. Use when the user says they would like to do or produce a technical research report. Also use to teach an item from the Prior Knowledge section of a research document (teach action)",
       "plugins": [
         "workflow-method",
         "workflow-full"

@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: "Any resource two projects or threads can contend for has a lock: check, reserve with purpose and end time, release, never touch another's reservation."

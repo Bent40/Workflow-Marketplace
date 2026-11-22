@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A scope-change warning states what fell outside scope, its impact, the options, and a recommendation.

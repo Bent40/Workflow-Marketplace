@@ -7,6 +7,9 @@ id: game
 summary: Game — GDD-driven, playtest- and performance-verified (gds family).
 intent_keywords: [game, roguelike, deckbuilder, platformer, rpg, shooter, puzzle game, visual novel]
 stack_hints: [unity, godot, unreal, phaser, gd]
+# A3: project surfaces; rules needing a trait the project lacks are left out
+# of its generated rulebook (scripts/_rule_traits.py). No key = no filtering.
+traits: [ui]
 packs: [core, gds]
 default_size: medium
 entry_skills:

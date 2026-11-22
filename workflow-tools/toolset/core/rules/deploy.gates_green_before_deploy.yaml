@@ -5,9 +5,9 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [deploy]
 summary: Never deploy unless the review gates, Definition of Done, and honesty bars are all honestly green.
 short_form: No deploy until review gates + DoD + honesty bars are green — for real, not faked.
 full_text: |

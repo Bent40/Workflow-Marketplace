@@ -5,9 +5,9 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [deploy]
 summary: Every deploy declares its rollback before it ships — 1 version back, automated, with DB/schema changes handled by backup-then-restore.
 short_form: Declare the rollback BEFORE deploying — 1 version back, automated; code rolls back trivially, data via backup-then-restore.
 full_text: |

@@ -9,9 +9,9 @@ review_note: >-
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
+requires_traits: [service]
 summary: List endpoints that can grow unbounded must paginate or limit results.
 short_form: Paginate/limit list endpoints; don't return unbounded result sets.
 full_text: |

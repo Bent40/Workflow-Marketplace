@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
 summary: Improve a skill from its failure TRACE, gated by an external verifier — never a scalar score, self-confidence, or a fabricated target.
 short_form: Feed the failing skill's full trace (transcript/error/eval evidence) into the improvement step, not just pass/fail; only EXTERNALLY-verified trajectories train; failures are signal; never fabricate targets; Pareto-keep overlays (best-at-something, don't average away a niche win).

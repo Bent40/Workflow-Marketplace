@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A permission request states the action, why approval is needed, risks both ways, and a recommended default.

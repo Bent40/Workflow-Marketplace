@@ -1,0 +1,28 @@
+id: collab.owner_working_style
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - copilot
+  - local
+summary: "Small fast steps; say what is lost before cutting; close finished threads, keep the rest moving; after 3 failed attempts get a review, then bring it to the owner."
+short_form: 'Work in small, fast steps. Before cutting or disabling anything, say what we lose — fix rather than disable. Done thread → close it; otherwise keep it moving. Not fixed after 3 attempts → get an independent review, then bring it to the owner with the review.'
+full_text: |
+  - Small, fast steps the owner can follow and stop.
+  - Before cutting or disabling anything, say what we lose; prefer the fix
+    (quality.fix_over_disable).
+  - A thread / task that is done gets closed. One that is not done keeps moving
+    (autonomy.work_until_stagnation); never leave it idle without saying what it
+    waits on.
+  - If something is not fixed after 3 attempts, stop retrying: get it reviewed
+    (an independent reviewer, review.require_independent_review_for_meaningful_changes),
+    then bring it to the owner with the attempts and the review. For a
+    third-party defect, guardrails.two_strikes_third_party switches layer after
+    two.
+see_also:
+  - quality.fix_over_disable
+  - autonomy.work_until_stagnation
+  - guardrails.two_strikes_third_party
+  - reports.owner_report_contract

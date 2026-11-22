@@ -5,11 +5,10 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: Select an explicit project-size mode and run only that mode's required process.
-short_form: Pick a size mode (Tiny/Small/Medium/Large) up front and cap the artifact set to it — on Tiny/Small, cut any plan that implies more than ~1.5x a strong bare build's effort before starting.
+short_form: Pick a size mode (Tiny/Small/Medium/Large) up front and cap the whole execution envelope to it — artifacts, agent count, parallelism AND model tier. On Tiny/Small, cut any plan that implies more than ~1.5x a strong bare build's effort before starting.
 full_text: |
   Before planning, SELECT a project-size mode explicitly (do not leave it to
   taste) and run only that mode's required process. Process volume is a cost, not
@@ -23,6 +22,27 @@ full_text: |
     - Large (SaaS with auth, roles, payments, teams): + full PRD, threat model,
       migrations, tiered review subagents, CI, deployment checks.
   Pick the SMALLEST mode that covers the real risk and cap the artifact set to it.
+
+  THE MODE CAPS FORCE, NOT JUST ARTIFACTS. Documents are the cheap half of the
+  bill; agents and model tier are the expensive half. Cap the whole execution
+  envelope per mode — how many agents run, how much parallelism, which tier
+  carries the work:
+    - Tiny: inline. Zero review subagents, no parallel build, cheapest capable
+      tier throughout.
+    - Small: at most one targeted reviewer, no parallel build, cheap tier with
+      escalation only on a failed external check.
+    - Medium: review tiered to real risk; parallel build only through the
+      orchestration.subagent_trigger_thresholds gate; mixed tier.
+    - Large: the full gate set; parallel build through the same gate; the
+      strongest tier reserved for design, safety-critical code and adjudication.
+  Where the target supports per-agent model selection, the starting tier follows
+  the same ladder: the cheapest capable tier for mechanical work, the strong tier
+  reserved for design, safety-critical code and adjudication. Agent count and
+  parallelism follow orchestration.subagent_trigger_thresholds and
+  orchestration.cost_governor. Right-sizing that caps documents while leaving
+  agent count and model tier uncapped is not right-sizing — it just moves the
+  overspend from prose to compute.
+
   PRE-BUILD PROPORTIONALITY SELF-CHECK: before starting, estimate what a strong
   bare build (no process at all) would cost for this project. On Tiny/Small, if
   the planned process — documents PLUS gates PLUS review subagents — implies

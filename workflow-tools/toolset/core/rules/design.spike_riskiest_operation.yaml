@@ -5,7 +5,6 @@ activation: default
 applies_to:
   - claude
   - codex
-  - gemini
   - copilot
   - local
 summary: A feasibility spike must exercise the riskiest end-to-end operation inside the real target boundary before the choice becomes binding.

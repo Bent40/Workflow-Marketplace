@@ -1,0 +1,49 @@
+id: orchestration.model_tier_by_task_size
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+requires_capabilities:
+  - subagents
+summary: Pick each subagent's STARTING model tier from the task's size and risk — one tier for everything is a right-sizing failure in both directions.
+short_form: Choose a starting tier per subagent from size/risk (cheap for mechanical, strong for design/safety/adjudication) — then let orchestration.cascade_routing handle escalation on a failed external check. Label each spawned task with the tier so the choice is auditable.
+full_text: |
+  Model capability is a dial, not a constant. Running every subagent on one tier
+  is a right-sizing failure in BOTH directions at once: it overpays for mechanical
+  work and underpowers the few judgments that actually decide the outcome. So
+  SELECT a starting tier per subagent, deliberately, from the task's size and risk.
+
+  This rule sets the STARTING tier. orchestration.cascade_routing governs
+  ESCALATION from it, and the two compose — they are not alternatives:
+    - Here: where to START, chosen up front from size/risk (proactive).
+    - cascade_routing: when to MOVE UP, and the trigger is always a FAILED
+      EXTERNAL verifier — a test, a schema/type check, a review gate — never the
+      model's own sense of confidence, which is badly calibrated (reactive).
+  Starting cheap is the default; starting strong is a decision you can justify by
+  the work's shape, not a hedge against uncertainty. When unsure, start one tier
+  DOWN and let the verifier promote it — an unnecessary cheap pass costs little,
+  an unnecessary strong pass costs the whole budget.
+
+  Starting tier by work shape (the LADDER is normative; the model names are the
+  current Claude tiers and are expected to change):
+    - Cheapest capable tier (e.g. Haiku) — bulk mechanical passes: format/lint
+      sweeps, renames, file inventories, narrow well-specified edits.
+    - Mid tier (e.g. Sonnet) — the default for delegated work: exploration,
+      searches, doc generation, rendering, well-specified implementation, and
+      most verification runs.
+    - Strong tier (e.g. Opus) — design-heavy work, safety- or security-critical
+      code, adversarial review, and any adjudication between conflicting results.
+    - Deep-reasoning tier (e.g. Fable) — only where genuinely hard planning is
+      the bottleneck AND the cost is justified by the decision's blast radius.
+  Cross-check the choice against the project's size mode
+  (gating.right_size_process_to_project): a Tiny project does not buy the strong
+  tier for a review it should not be spawning at all, and a Large project does
+  not run its threat model on the cheapest tier to save a few thousand tokens.
+
+  LABEL THE CHOICE. Prefix each spawned task's short description with the tier
+  actually used, so the running-tasks view shows the spend profile at a glance
+  and a wrong tier is visible while it is still cheap to fix. An unlabeled agent
+  hides the one number this rule exists to control. The label is a reporting
+  convention, not a second decision — it must state the tier the agent really
+  runs on, never an aspiration (honesty.no_fake_green).

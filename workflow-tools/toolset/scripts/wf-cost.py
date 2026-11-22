@@ -38,12 +38,23 @@ BLOCK_HOURS = 5            # Anthropic's rolling rate-limit window
 BURN_WINDOW_MIN = 60       # default look-back for the burn-rate
 
 # Approximate per-Mtok USD prices, EDITABLE and possibly STALE. Keyed by a
-# substring of the model id; first match wins. Used ONLY for the opt-in --usd
-# estimate (input, output, cache-write, cache-read). Tokens are the source of
-# truth; this is a convenience, never a bill.
+# substring of the model id; first match wins, so versioned keys come BEFORE the
+# bare family key. Used ONLY for the opt-in --usd estimate (input, output,
+# cache-write, cache-read). Tokens are the source of truth; this is a
+# convenience, never a bill. A model no key matches is NOT priced and is named
+# in the readout, never silently dropped from a total. Cache-write is taken as
+# 1.25x input. Base rates: Anthropic API list prices as of 2026-11.
 PRICES: dict[str, tuple[float, float, float, float]] = {
+    "fable-5-1": (10.0, 50.0, 12.50, 1.00),
+    "mythos-5-1": (10.0, 50.0, 12.50, 1.00),
+    "fable": (8.0, 40.0, 10.0, 0.20),       # Fable 5.2 (the current default)
+    "mythos": (8.0, 40.0, 10.0, 0.20),
+    "opus-5-5": (4.0, 20.0, 5.0, 0.20),
     "opus": (5.0, 25.0, 6.25, 0.50),
+    "sonnet-5-5": (2.0, 10.0, 2.50, 0.10),
+    "sonnet-5": (2.0, 10.0, 2.50, 0.20),
     "sonnet": (3.0, 15.0, 3.75, 0.30),
+    "haiku-5-5": (0.10, 0.50, 0.125, 0.01),
     "haiku": (0.80, 4.0, 1.0, 0.08),
 }
 
@@ -102,6 +113,13 @@ def extract_usage(obj: dict) -> dict | None:
     }
     if all(rec[f] == 0 for f in TOKEN_FIELDS):
         return None  # a usage block with no tokens carries no signal
+    # Claude Code writes one transcript line per streamed content block and
+    # repeats the SAME message usage on each, so summing every line over-counts
+    # (~1.8x measured). Key each record by message id + request id (ccusage's
+    # dedupe) so parse_root keeps one record per API response.
+    mid = msg.get("id") or obj.get("messageId")
+    rid = obj.get("requestId") or obj.get("request_id")
+    rec["dedupe_key"] = f"{mid}:{rid}" if (mid or rid) else None
     return rec
 
 
@@ -110,6 +128,7 @@ def parse_root(root: Path) -> list[dict]:
     line and per file — a malformed line or unreadable file is skipped, never
     fatal."""
     records: list[dict] = []
+    seen: dict[str, int] = {}  # dedupe_key -> index in records
     if not root.is_dir():
         return records
     for path in sorted(root.rglob("*.jsonl")):
@@ -126,8 +145,17 @@ def parse_root(root: Path) -> list[dict]:
             except (json.JSONDecodeError, ValueError):
                 continue  # schema drift / partial write — skip, don't crash
             rec = extract_usage(obj)
-            if rec is not None:
-                records.append(rec)
+            if rec is None:
+                continue
+            key = rec.get("dedupe_key")
+            if key is not None and key in seen:
+                # same API response repeated on a later content block: keep the
+                # later copy (its output count is final), don't add it twice.
+                records[seen[key]] = rec
+                continue
+            if key is not None:
+                seen[key] = len(records)
+            records.append(rec)
     return records
 
 
@@ -203,6 +231,12 @@ def _usd(by_model: dict) -> float | None:
     return total if matched else None
 
 
+def _unpriced(by_model: dict) -> list[str]:
+    """Models with tokens that no PRICES key matches (left out of --usd)."""
+    return sorted(m for m in by_model
+                  if not any(key in m.lower() for key in PRICES))
+
+
 def _fmt(n: int) -> str:
     return f"{n:,}"
 
@@ -251,6 +285,10 @@ def render(records: list[dict], *, now: datetime, window_min: int,
         else:
             out.append(f"approx cost: ~${usd:.2f} USD  "
                        f"[APPROXIMATE — editable PRICES table, may be stale; not a bill]")
+            missing = _unpriced(agg["by_model"])
+            if missing:
+                out.append("  NOT included (no price in the PRICES table): "
+                           + ", ".join(missing))
     out.append("───────────────────────────────────────────────────────────────")
     return "\n".join(out)
 
@@ -261,12 +299,17 @@ def selftest() -> int:
     problems: list[str] = []
     NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
-    def line(ts, model, i, o, cw, cr) -> str:
-        return json.dumps({"type": "assistant", "timestamp": ts,
-                           "message": {"model": model,
+    def line(ts, model, i, o, cw, cr, mid=None, rid=None) -> str:
+        d = {"type": "assistant", "timestamp": ts,
+             "message": {"model": model,
                                        "usage": {"input_tokens": i, "output_tokens": o,
                                                  "cache_creation_input_tokens": cw,
-                                                 "cache_read_input_tokens": cr}}})
+                                                 "cache_read_input_tokens": cr}}}
+        if mid:
+            d["message"]["id"] = mid
+        if rid:
+            d["requestId"] = rid
+        return json.dumps(d)
 
     with tempfile.TemporaryDirectory() as dd:
         root = Path(dd)
@@ -274,7 +317,12 @@ def selftest() -> int:
         proj.mkdir()
         f = proj / "session.jsonl"
         f.write_text("\n".join([
-            line("2026-01-01T11:30:00Z", "claude-opus-4-8", 1000, 200, 500, 4000),
+            line("2026-01-01T11:30:00Z", "claude-opus-4-8", 1000, 200, 500, 4000,
+                 mid="msg_1", rid="req_1"),
+            # the same API response repeated on a second streamed content block:
+            # must be counted ONCE (A5 dedupe by message id + request id).
+            line("2026-01-01T11:30:01Z", "claude-opus-4-8", 1000, 200, 500, 4000,
+                 mid="msg_1", rid="req_1"),
             line("2026-01-01T11:45:00Z", "claude-opus-4-8", 100, 50, 0, 1500),
             line("2026-01-01T03:00:00Z", "claude-haiku-4-5", 800, 400, 0, 0),
             # a malformed line (fail-open: skipped) + a no-usage line (skipped)
@@ -283,7 +331,8 @@ def selftest() -> int:
         ]) + "\n")
 
         records = parse_root(root)
-        # 3 usage records parse; 2 junk lines skipped (fail-open).
+        # 3 usage records parse; 1 repeated content block deduped; 2 junk lines
+        # skipped (fail-open).
         if len(records) != 3:
             problems.append(f"parse_root: expected 3 usage records, got {len(records)}")
 
@@ -320,6 +369,19 @@ def selftest() -> int:
         # an unknown model yields None (honest about coverage).
         if _usd({"some-unknown-model": {f: 1 for f in TOKEN_FIELDS}}) is not None:
             problems.append("_usd: unknown model should yield None, not a fabricated price")
+
+        # Fable is priced (it used to be silently dropped from mixed totals),
+        # and versioned keys beat the bare family key.
+        one = {f: 0 for f in TOKEN_FIELDS}
+        if _usd({"claude-fable-5-2": dict(one, output=1_000_000)}) != 40.0:
+            problems.append("_usd: Fable 5.2 output should price at $40/Mtok")
+        if _usd({"claude-opus-5-5": dict(one, output=1_000_000)}) != 20.0:
+            problems.append("_usd: opus-5-5 should beat the bare 'opus' key")
+        # a mixed total names the model it could not price.
+        mixed = render([dict(records[0], model="claude-new-thing-9")] + records,
+                       now=NOW, window_min=60, show_usd=True)
+        if "NOT included" not in mixed or "claude-new-thing-9" not in mixed:
+            problems.append("render: an unpriced model must be named, not silently dropped")
 
         # render is well-formed and fail-open on an empty root.
         rep = render(records, now=NOW, window_min=60, show_usd=True)
