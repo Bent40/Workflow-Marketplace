@@ -1,6 +1,6 @@
 ---
 name: bmad-party-mode
-description: 'Orchestrates lively group discussions between installed BMAD agents or custom personas, and helps author custom parties. Use when the user requests party mode, a roundtable, or multiple agent perspectives — or wants to create/configure a party, define personas, or build an AI focus-group panel — or run Company Mode (the company room: lazy and chaos persona testers drive a running app via wf browse and argue from evidence)'
+description: 'Orchestrates lively group discussions between installed BMAD agents or custom personas, and helps author custom parties. Use when the user requests party mode, a roundtable, or multiple agent perspectives — or wants to create/configure a party, define personas, or build an AI focus-group panel — or run Company Mode, but only when the user names the company room or asks for persona testers (lazy and chaos testers who argue from evidence). Not for running, checking or debugging a wf browse flow file'
 ---
 
 # Party Mode

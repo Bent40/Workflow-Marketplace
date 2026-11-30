@@ -46,6 +46,11 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from utils import (  # noqa: E402
     ISOLATION_ENV,
+    auth_preflight,
+    claude_executable,
+    first_lines,
+    isolated_env,
+    read_local_credentials,
     run_provenance,
     apply_setup_overlay,
     discover_setup_dirs,
@@ -59,7 +64,7 @@ from utils import (  # noqa: E402
 )
 
 DOCKER_IMAGE = "bmad-eval-runner:latest"
-_KEYCHAIN_CREDS: str | None = read_macos_keychain_credentials()
+_KEYCHAIN_CREDS: str | None = read_local_credentials()
 RSYNC_EXCLUDES = (
     ".git", ".bare", "node_modules", ".venv", "__pycache__",
     ".pytest_cache", ".next", "dist", "build", ".cache",
@@ -141,16 +146,10 @@ def run_eval_local(
 
     home_dir = workspace_root / ".home"
     stage_credentials(home_dir / ".claude", _KEYCHAIN_CREDS)
-    env = {
-        "HOME": str(home_dir),
-        "CLAUDE_CONFIG_DIR": str(home_dir / ".claude"),
-        "PATH": os.environ.get("PATH", ""),
-        "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY", ""),
-        **ISOLATION_ENV,
-    }
+    env = isolated_env(home_dir)
 
     cmd = [
-        "claude",
+        claude_executable(),
         "-p", eval_item["prompt"],
         "--output-format", "stream-json",
         "--verbose",
@@ -177,6 +176,16 @@ def run_eval_local(
         stderr_tail = f"TIMEOUT after {timeout}s"
         if e.stderr:
             stderr_tail += "\n" + e.stderr.decode("utf-8", errors="replace")[-2000:]
+    except OSError as e:
+        elapsed = time.time() - start
+        return_code = -1
+        stderr_tail = f"could not start {cmd[0]!r}: {e}"
+    finally:
+        # Never leave a copy of the user's login in the output directory.
+        try:
+            (home_dir / ".claude" / ".credentials.json").unlink()
+        except OSError:
+            pass
 
     new_files = diff_workspace(workspace_project, workspace_snapshot_before)
     sync_artifacts(workspace_project, new_files, artifacts_dir)
@@ -272,6 +281,7 @@ rsync -a --exclude=.claude --exclude=node_modules --exclude=.git \
         "-v", f"{skill_path}:/skill_src:ro",
         "-v", f"{eval_dir}:/output",
         "-e", "ANTHROPIC_API_KEY",
+        "-e", "CLAUDE_CODE_OAUTH_TOKEN",
         "-e", "CLAUDE_CODE_FORK_SUBAGENT=0",
         "-e", f"EVAL_PROMPT={eval_item['prompt']}",
         "-e", f"SKILL_SRC=/skill_src",
@@ -442,6 +452,10 @@ def main() -> int:
     })
 
     runner = run_eval_docker if args.isolation == "docker" else run_eval_local
+    problem = auth_preflight(_KEYCHAIN_CREDS)
+    if problem:
+        print(f"[run_evals] cannot run: {problem}", file=sys.stderr)
+        return 2
 
     results: list[dict] = []
     if not args.quiet:

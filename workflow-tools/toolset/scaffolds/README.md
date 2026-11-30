@@ -38,8 +38,8 @@ scaffolds/
 
 Templates use simple `{{PLACEHOLDER}}` substitution. The substituted keys are:
 
-- `{{PROJECT_NAME}}` — display name (e.g. `TactiChat`)
-- `{{PROJECT_ID}}`   — slug (lowercase, hyphens; e.g. `tactitchat`)
+- `{{PROJECT_NAME}}` — display name (e.g. `Trail Notes`)
+- `{{PROJECT_ID}}`   — slug (lowercase, hyphens; e.g. `trail-notes`)
 - `{{PROFILE}}`      — the resolved profile id
 - `{{DATE}}`         — ISO date the scaffold was generated
 - `{{USER_NAME}}`    — `--owner` (BMAD config `user_name`)

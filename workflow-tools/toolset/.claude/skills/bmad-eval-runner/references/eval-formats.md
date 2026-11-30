@@ -46,13 +46,24 @@ The grader writes `grading.json` next to each eval's artifacts; the runner aggre
 ]
 ```
 
-The runner creates a synthetic command file in the sandbox's `.claude/commands/<skill-name>.md` containing the skill's description, then runs each query against `claude -p` with stream-JSON output and detects whether the skill (or a Read of its SKILL.md) appears as a tool call. Each query is run `--runs-per-query` times (default 3); `trigger_rate` is the fraction of runs that fired.
+The runner stages a synthetic skill at `.claude/skills/<skill-name>-skill-<id>/SKILL.md` with the real description and a body holding a **canary** (`TRIGGER-LOADED-<hex>`, unique per run, never in the name or description) that tells the model to reply with it. It runs each query against `claude -p` with stream-JSON output. A run is triggered if the canary appears in the stream (primary) or the model calls `Skill` on the synthetic skill / `Read`s its SKILL.md (secondary); `run_details[].signals` records which. Runs with an error result, only a synthetic message, an empty stream, or no synthetic skill in the init event are UNMEASURED (`errored_runs`), not "not triggered". (Canary idea adapted from BMAD-METHOD v7.1.0 `bmad-eval`, MIT.) Each query is run `--runs-per-query` times (default 3); `trigger_rate` is the fraction of runs that fired.
 
 A query passes when:
 - `should_trigger=true` and `trigger_rate >= --trigger-threshold` (default 0.5)
 - `should_trigger=false` and `trigger_rate < --trigger-threshold`
 
 Trigger evals do not produce artifacts beyond the result JSON. They are cheap and parallelize aggressively.
+
+### Skill matrix — `run_matrix.py`
+
+Same `triggers.json` files, many skills at once: each selected skill is staged under its real name with its real description and its own canary (`ROUTED-<hex>`), and every query from every selected skill runs against all of them. `should_trigger: true` expects that skill to fire; `false` expects it not to (another may). A skill fired if its canary reached the stream or it got a `Skill`/`Read` call.
+
+```
+python3 scripts/run_matrix.py --output-dir DIR [--skills-dir .claude/skills] [--skills a,b,c]
+    [--runs-per-query 3] [--max-queries N] [--isolation local|docker] [--workers 4] [--timeout 60]
+```
+
+Pass: positive — own rate ≥ threshold and no other skill ≥ threshold (else `missed` or `stolen`); negative — own rate < threshold (else `false-fire`). Output: `matrix-result.json` (per query `fired_counts`, `run_details`, `confusion`, `summary`) and `matrix-report.md` (confusion table expected → fired incl. `none` and `outside:<name>` for a built-in or plugin skill that took the prompt, failure list, passed-but-contested list). Unmeasured runs follow the trigger rules above; exit 1 if any. `--max-queries` takes queries round-robin across skills.
 
 ## Counterfactual evals — `counterfactual.json`
 

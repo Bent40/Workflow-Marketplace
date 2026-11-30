@@ -1,6 +1,6 @@
 ---
 name: bmad-qa-generate-e2e-tests
-description: 'Generate end to end automated tests for existing features. Use when the user says "create qa automated tests for [feature]"'
+description: 'Generate automated end to end and API tests for existing features. Use when the user says "create qa automated tests for [feature]" or asks to write automated, e2e or API tests for implemented features or endpoints'
 ---
 
 # QA Generate E2E Tests Workflow

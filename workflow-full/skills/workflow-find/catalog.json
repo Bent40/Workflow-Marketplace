@@ -393,7 +393,7 @@
     },
     {
       "id": "bmad-party-mode",
-      "description": "Orchestrates lively group discussions between installed BMAD agents or custom personas, and helps author custom parties. Use when the user requests party mode, a roundtable, or multiple agent perspectives — or wants to create/configure a party, define personas, or build an AI focus-group panel — or run Company Mode (the company room: lazy and chaos persona testers drive a running app via wf browse and argue from evidence)",
+      "description": "Orchestrates lively group discussions between installed BMAD agents or custom personas, and helps author custom parties. Use when the user requests party mode, a roundtable, or multiple agent perspectives — or wants to create/configure a party, define personas, or build an AI focus-group panel — or run Company Mode, but only when the user names the company room or asks for persona testers (lazy and chaos testers who argue from evidence). Not for running, checking or debugging a wf browse flow file",
       "plugins": [
         "workflow-core",
         "workflow-full"
@@ -425,7 +425,7 @@
     },
     {
       "id": "bmad-qa-generate-e2e-tests",
-      "description": "Generate end to end automated tests for existing features. Use when the user says \"create qa automated tests for [feature]\"",
+      "description": "Generate automated end to end and API tests for existing features. Use when the user says \"create qa automated tests for [feature]\" or asks to write automated, e2e or API tests for implemented features or endpoints",
       "plugins": [
         "workflow-method",
         "workflow-full"

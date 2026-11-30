@@ -32,6 +32,8 @@ Exit codes:
 Usage:
     wf audit <story-file> [--base <ref>] [--block] [--threshold N]
     wf audit <story-file> --ears        # lint acceptance criteria against EARS
+    wf audit --test-changes [--base <ref>] [--block]
+                                        # report weakened tests / gate edits
     wf audit --selftest
 """
 from __future__ import annotations
@@ -413,6 +415,109 @@ def compute_diff(base: str | None, cwd: Path) -> str:
     return proc.stdout
 
 
+# --- Weakened-test report (--test-changes) ------------------------------------
+# A diff can make checks pass by weakening them instead of fixing the code:
+# deleting tests, adding skip markers, removing assertions, editing the files
+# that configure or run the checks, or skipping git hooks. Honesty gating
+# forbids this in prose; this makes it MECHANICAL and visible (after gstack
+# 1.103's "Test changes" summary and wshobson/agents' "Verified" judge).
+# Report-only surfacer like the rest of the tool: a finding is a flag to look
+# at, not proof of cheating (deleting an obsolete test is legitimate).
+TEST_PATH_RE = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|"
+    r"\.(test|spec)\.[jt]sx?$|Tests?\.(java|kt|cs)$|(^|/)selftest", re.IGNORECASE)
+GATE_PATH_RE = re.compile(
+    r"(^|/)(conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|"
+    r"\.coveragerc|jest\.config\.[^/]+|vitest\.config\.[^/]+|karma\.conf\.[^/]+|"
+    r"\.pre-commit-config\.ya?ml|\.eslintrc[^/]*|codecov\.ya?ml)$|"
+    r"(^|/)\.github/workflows/|(^|/)\.husky/|(^|/)\.githooks?/|"
+    r"(^|/)\.claude/(settings[^/]*\.json|hooks/)|(^|/)scripts/wf-doctor\.sh$",
+    re.IGNORECASE)
+SKIP_RE = re.compile(
+    r"@pytest\.mark\.(skip|xfail)|pytest\.skip\(|@unittest\.skip|\bskipTest\(|"
+    r"\b(it|test|describe|context)\.(skip|todo)\(|\bx(it|describe|test)\(|"
+    r"\b(it|test|describe)\.only\(|@(Disabled|Ignore)\b|\bt\.Skip(Now|f)?\(|"
+    r"#\[ignore\]", re.IGNORECASE)
+TEST_DEF_RE = re.compile(
+    r"^\s*(async\s+)?def\s+test\w*\s*\(|^\s*(it|test)\s*\(\s*['\"`]|"
+    r"^\s*@Test\b|^\s*func\s+Test\w+\s*\(")
+ASSERT_RE = re.compile(r"\bassert\w*\b|\bexpect\s*\(|\bshould\b|\.toBe|\.toEqual",
+                       re.IGNORECASE)
+HOOK_SKIP_RE = re.compile(r"--no-verify\b|\bHUSKY=0\b|SKIP=\S+.*pre-commit",
+                          re.IGNORECASE)
+THRESHOLD_RE = re.compile(r"fail_under|coverageThreshold|--cov-fail-under|"
+                          r"min(imum)?_?coverage|threshold", re.IGNORECASE)
+
+
+def test_changes(diff_text: str) -> list[dict]:
+    """Findings [{kind, file, detail}] for weakened tests/gates in a unified
+    diff. Pure string seam (no git) so the selftest can plant every kind."""
+    findings: list[dict] = []
+    files: dict[str, dict] = {}
+    cur = None
+    for line in diff_text.splitlines():
+        if line.startswith("diff --git "):
+            m = re.match(r"diff --git a/(.+?) b/(.+)$", line)
+            cur = m.group(2) if m else line.split()[-1]
+            files[cur] = {"deleted": False, "add": [], "rem": []}
+            continue
+        if cur is None:
+            continue
+        if line.startswith("deleted file mode"):
+            files[cur]["deleted"] = True
+        elif line.startswith("+") and not line.startswith("+++"):
+            files[cur]["add"].append(line[1:])
+        elif line.startswith("-") and not line.startswith("---"):
+            files[cur]["rem"].append(line[1:])
+    for path, f in files.items():
+        is_test = bool(TEST_PATH_RE.search(path))
+        if f["deleted"] and is_test:
+            findings.append({"kind": "deleted-test-file", "file": path,
+                             "detail": f"{len(f['rem'])} line(s) removed"})
+            continue
+        if is_test:
+            gone = sum(1 for l in f["rem"] if TEST_DEF_RE.search(l)) - \
+                sum(1 for l in f["add"] if TEST_DEF_RE.search(l))
+            if gone > 0:
+                findings.append({"kind": "tests-removed", "file": path,
+                                 "detail": f"net {gone} test definition(s) removed"})
+            lost = sum(1 for l in f["rem"] if ASSERT_RE.search(l)) - \
+                sum(1 for l in f["add"] if ASSERT_RE.search(l))
+            if lost > 0:
+                findings.append({"kind": "assertions-removed", "file": path,
+                                 "detail": f"net {lost} assertion line(s) removed"})
+        for l in f["add"]:
+            if SKIP_RE.search(l) and not SKIP_RE.search("\n".join(f["rem"])):
+                findings.append({"kind": "skip-added", "file": path,
+                                 "detail": l.strip()[:120]})
+            if HOOK_SKIP_RE.search(l):
+                findings.append({"kind": "hook-skipped", "file": path,
+                                 "detail": l.strip()[:120]})
+        if GATE_PATH_RE.search(path):
+            touched = [l for l in f["add"] + f["rem"] if l.strip()]
+            limit = [l for l in touched if THRESHOLD_RE.search(l)]
+            findings.append({"kind": "limit-changed" if limit else "gate-file-edited",
+                             "file": path,
+                             "detail": (limit[0].strip()[:120] if limit
+                                        else f"{len(touched)} line(s) changed")})
+    return findings
+
+
+def render_test_changes(findings: list[dict], base: str | None) -> str:
+    where = f"{base}...HEAD" if base else "working tree vs HEAD"
+    out = [f"wf audit --test-changes ({where})", ""]
+    if not findings:
+        out.append("No weakened tests or gate edits found in the diff "
+                   "(a heuristic: it reads the diff text, it does not run tests).")
+        return "\n".join(out)
+    out.append(f"{len(findings)} change(s) to check by hand — each may be legitimate "
+               "(an obsolete test, a planned config change), but each can also make "
+               "checks pass without fixing the code:")
+    for f in findings:
+        out.append(f"  [{f['kind']}] {f['file']}: {f['detail']}")
+    return "\n".join(out)
+
+
 # --- EARS acceptance-criteria lint (design.acceptance_criteria_ears) -----------
 # Detect which EARS pattern an acceptance criterion follows. EARS removes
 # modal-verb ambiguity by requiring a 'shall' response in one of five lead-in
@@ -634,6 +739,38 @@ Status: ready-for-dev
         problems.append("zero-evidence: --block should fail on a claimed-done task "
                         "with an empty diff")
 
+    # --test-changes: every weakening kind is caught (positive control), and a
+    # plain code change with an added test is clean (negative control).
+    weak = (
+        "diff --git a/tests/test_old.py b/tests/test_old.py\n"
+        "deleted file mode 100644\n--- a/tests/test_old.py\n+++ /dev/null\n"
+        "-def test_a():\n-    assert f() == 1\n"
+        "diff --git a/tests/test_b.py b/tests/test_b.py\n--- a/tests/test_b.py\n"
+        "+++ b/tests/test_b.py\n"
+        "-def test_edge():\n-    assert g(0) == 0\n"
+        "+@pytest.mark.skip(reason='flaky')\n def test_main():\n"
+        "diff --git a/conftest.py b/conftest.py\n--- a/conftest.py\n+++ b/conftest.py\n"
+        "+collect_ignore = ['tests/test_c.py']\n"
+        "diff --git a/pyproject.toml b/pyproject.toml\n--- a/pyproject.toml\n"
+        "+++ b/pyproject.toml\n-fail_under = 90\n+fail_under = 60\n"
+        "diff --git a/Makefile b/Makefile\n--- a/Makefile\n+++ b/Makefile\n"
+        "+\tgit commit --no-verify -m wip\n"
+    )
+    kinds = {f["kind"] for f in test_changes(weak)}
+    for k in ("deleted-test-file", "tests-removed", "assertions-removed",
+              "skip-added", "gate-file-edited", "limit-changed", "hook-skipped"):
+        if k not in kinds:
+            problems.append(f"test-changes: missed a {k} finding (got {sorted(kinds)})")
+    clean = (
+        "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n"
+        "-    return 1\n+    return 2\n"
+        "diff --git a/tests/test_app.py b/tests/test_app.py\n--- a/tests/test_app.py\n"
+        "+++ b/tests/test_app.py\n+def test_two():\n+    assert app() == 2\n"
+    )
+    if test_changes(clean):
+        problems.append(f"test-changes: a plain fix with an added test was flagged: "
+                        f"{test_changes(clean)}")
+
     if problems:
         print("wf audit selftest: FAIL — " + "; ".join(problems))
         return 1
@@ -641,7 +778,9 @@ Status: ready-for-dev
           "UNVERIFIED + --block exits non-zero; negative control is EVIDENCE; "
           "[x]-no-evidence is a contradiction; story self-text excluded from "
           "evidence; unparseable story fails closed; EARS lint recognizes the 5 "
-          "patterns + the no-shall smell; zero-evidence empty-diff [x] claim blocks)")
+          "patterns + the no-shall smell; zero-evidence empty-diff [x] claim blocks; --test-changes catches deleted/"
+          "removed tests, removed assertions, added skips, gate-file edits, loosened "
+          "limits and skipped hooks, and leaves a plain fix + new test clean)")
     return 0
 
 
@@ -666,11 +805,19 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--ears", action="store_true",
                     help="lint the story's acceptance criteria against the EARS "
                          "patterns and exit (advisory; needs no diff)")
+    ap.add_argument("--test-changes", action="store_true",
+                    help="report deleted/skipped tests, removed assertions, loosened "
+                         "limits, edited gate files and skipped git hooks in the diff "
+                         "(no story needed; report-only unless --block)")
     ap.add_argument("--selftest", action="store_true", help="run the selftest")
     args = ap.parse_args(argv)
 
     if args.selftest:
         return selftest()
+    if args.test_changes:
+        findings = test_changes(compute_diff(args.base, Path.cwd()))
+        print(render_test_changes(findings, args.base))
+        return 1 if (args.block and findings) else 0
     if not args.story:
         ap.error("a story file is required (or use --selftest)")
     if args.threshold < 1:

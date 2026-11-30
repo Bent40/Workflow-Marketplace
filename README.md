@@ -41,4 +41,6 @@ On Claude Code **web**, plugin `SessionStart` hooks do not run — invoke the `w
 
 MIT — see [`LICENSE`](./LICENSE). © 2026 B.T..
 
+Some skills are redistributed from the BMad Method and its modules, © BMad Code, LLC, under the MIT License — see [`NOTICE`](./NOTICE), which every plugin also carries. BMad™, BMad Method™ and BMad Core™ are trademarks of BMad Code, LLC. This marketplace is an independent project and is not affiliated with or endorsed by BMad Code, LLC.
+
 > Generated artifact — this marketplace is regenerated from source and republished as a whole; do not hand-edit individual files here.

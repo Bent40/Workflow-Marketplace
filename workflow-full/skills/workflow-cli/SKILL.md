@@ -24,6 +24,7 @@ carry on without it. The tools need Python 3 and PyYAML (`pip install pyyaml`).
 | Compact repo map for a small-context prompt | `wf compress-context <root>` |
 | Spec pack for a feature: constitution gate, marker scan, coverage sweep | `wf spec init|check|analyze <feature>` |
 | Check a story's acceptance criteria against the actual diff | `wf audit <story.md> --base <ref>` |
+| Spot weakened tests in a diff (deleted/skipped tests, removed asserts, gate edits, `--no-verify`) | `wf audit --test-changes --base <ref>` |
 | Durable project learnings (add, search, supersede, retract) | `wf learn add|search|list` |
 | Project memory pack (state, decisions, risks, next actions) | `wf memory init|check|refresh` |
 | Run the project's declared validation commands | `wf validate` |

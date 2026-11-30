@@ -42,8 +42,10 @@ BURN_WINDOW_MIN = 60       # default look-back for the burn-rate
 # bare family key. Used ONLY for the opt-in --usd estimate (input, output,
 # cache-write, cache-read). Tokens are the source of truth; this is a
 # convenience, never a bill. A model no key matches is NOT priced and is named
-# in the readout, never silently dropped from a total. Cache-write is taken as
-# 1.25x input. Base rates: Anthropic API list prices as of 2026-11.
+# in the readout, never silently dropped from a total. The cache-write column is
+# the 5-minute rate (1.25x input); 1-hour cache writes, which transcripts log as
+# usage.cache_creation.ephemeral_1h_input_tokens, are priced at 2x input
+# (CACHE_1H_MULT). Base rates: Anthropic API list prices as of 2026-11.
 PRICES: dict[str, tuple[float, float, float, float]] = {
     "fable-5-1": (10.0, 50.0, 12.50, 1.00),
     "mythos-5-1": (10.0, 50.0, 12.50, 1.00),
@@ -59,6 +61,7 @@ PRICES: dict[str, tuple[float, float, float, float]] = {
 }
 
 TOKEN_FIELDS = ("input", "output", "cache_create", "cache_read")
+CACHE_1H_MULT = 2.0  # 1-hour cache writes cost 2x base input (5-minute: 1.25x)
 
 
 def _die(msg: str, code: int = 2) -> "NoReturn":  # type: ignore[name-defined]
@@ -113,6 +116,12 @@ def extract_usage(obj: dict) -> dict | None:
     }
     if all(rec[f] == 0 for f in TOKEN_FIELDS):
         return None  # a usage block with no tokens carries no signal
+    # The 1-hour share of cache_create (a subset, NOT extra tokens): priced at
+    # 2x input instead of the 1.25x 5-minute rate. Absent -> 0 (all 5-minute).
+    cc = usage.get("cache_creation")
+    one_h = cc.get("ephemeral_1h_input_tokens") if isinstance(cc, dict) else 0
+    one_h = int(one_h) if isinstance(one_h, (int, float)) and not isinstance(one_h, bool) else 0
+    rec["cache_create_1h"] = max(0, min(one_h, rec["cache_create"]))
     # Claude Code writes one transcript line per streamed content block and
     # repeats the SAME message usage on each, so summing every line over-counts
     # (~1.8x measured). Key each record by message id + request id (ccusage's
@@ -159,6 +168,52 @@ def parse_root(root: Path) -> list[dict]:
     return records
 
 
+def extract_compaction(obj: dict) -> dict | None:
+    """A compaction leaves NO usage line in the transcript (Claude Code doesn't
+    log the summarising call's tokens), only a `compact_boundary` system line
+    with `compactMetadata.preTokens` / `postTokens`. Return {ts, uuid, pre, post}
+    so the readout can say its totals miss these calls. None for other lines."""
+    if not isinstance(obj, dict) or obj.get("subtype") != "compact_boundary":
+        return None
+    meta = obj.get("compactMetadata")
+    meta = meta if isinstance(meta, dict) else {}
+
+    def _n(k: str) -> int:
+        v = meta.get(k)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+    return {"ts": _parse_ts(obj.get("timestamp")), "uuid": obj.get("uuid"),
+            "pre": _n("preTokens"), "post": _n("postTokens")}
+
+
+def parse_compactions(root: Path) -> list[dict]:
+    """Every compaction boundary under `root`, once each (by uuid). Fail-open."""
+    out: list[dict] = []
+    seen: set = set()
+    if not root.is_dir():
+        return out
+    for path in sorted(root.rglob("*.jsonl")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for raw in text.splitlines():
+            if "compact_boundary" not in raw:
+                continue
+            try:
+                c = extract_compaction(json.loads(raw))
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if c is None:
+                continue
+            if c["uuid"] is not None:
+                if c["uuid"] in seen:
+                    continue
+                seen.add(c["uuid"])
+            out.append(c)
+    return out
+
+
 def _total(rec: dict) -> int:
     return sum(rec[f] for f in TOKEN_FIELDS)
 
@@ -171,6 +226,9 @@ def aggregate(records: list[dict]) -> dict:
         m = by_model.setdefault(r["model"], {f: 0 for f in TOKEN_FIELDS})
         for f in TOKEN_FIELDS:
             m[f] += r[f]
+        # pricing-only subset of cache_create; not in TOKEN_FIELDS so it never
+        # double-counts token totals.
+        m["cache_create_1h"] = m.get("cache_create_1h", 0) + r.get("cache_create_1h", 0)
     grand = {f: sum(m[f] for m in by_model.values()) for f in TOKEN_FIELDS}
 
     def _cache_hit(d: dict) -> float:
@@ -226,8 +284,10 @@ def _usd(by_model: dict) -> float | None:
             continue
         matched = True
         pin, pout, pcw, pcr = price
+        c1h = max(0, min(d.get("cache_create_1h", 0), d["cache_create"]))
         total += (d["input"] * pin + d["output"] * pout
-                  + d["cache_create"] * pcw + d["cache_read"] * pcr) / 1_000_000
+                  + (d["cache_create"] - c1h) * pcw + c1h * pin * CACHE_1H_MULT
+                  + d["cache_read"] * pcr) / 1_000_000
     return total if matched else None
 
 
@@ -242,7 +302,7 @@ def _fmt(n: int) -> str:
 
 
 def render(records: list[dict], *, now: datetime, window_min: int,
-           show_usd: bool) -> str:
+           show_usd: bool, compactions: list[dict] | None = None) -> str:
     agg = aggregate(records)
     blocks = session_blocks(records)
     burn = burn_rate(records, now, window_min)
@@ -289,6 +349,15 @@ def render(records: list[dict], *, now: datetime, window_min: int,
             if missing:
                 out.append("  NOT included (no price in the PRICES table): "
                            + ", ".join(missing))
+    if compactions:
+        pre = sum(c["pre"] for c in compactions)
+        post = sum(c["post"] for c in compactions)
+        out.append("")
+        out.append(f"compactions: {len(compactions)} — NOT in the totals above "
+                   f"(Claude Code logs no usage for them). Each re-reads the whole "
+                   f"context: ~{_fmt(pre)} tokens in, ~{_fmt(post)} out (estimated "
+                   f"from the compaction markers). Treat totals, the block projection, "
+                   f"burn rate and cost as LOWER bounds.")
     out.append("───────────────────────────────────────────────────────────────")
     return "\n".join(out)
 
@@ -327,6 +396,11 @@ def selftest() -> int:
             line("2026-01-01T03:00:00Z", "claude-haiku-4-5", 800, 400, 0, 0),
             # a malformed line (fail-open: skipped) + a no-usage line (skipped)
             "{ this is not json",
+            # a compaction: no usage line, only a boundary marker (counted
+            # separately, never mixed into the token totals).
+            json.dumps({"type": "system", "subtype": "compact_boundary", "uuid": "cb-1",
+                        "timestamp": "2026-01-01T11:40:00Z",
+                        "compactMetadata": {"preTokens": 384505, "postTokens": 17619}}),
             json.dumps({"type": "user", "message": {"content": "hi"}}),
         ]) + "\n")
 
@@ -335,6 +409,15 @@ def selftest() -> int:
         # skipped (fail-open).
         if len(records) != 3:
             problems.append(f"parse_root: expected 3 usage records, got {len(records)}")
+
+        comps = parse_compactions(root)
+        if len(comps) != 1 or comps[0]["pre"] != 384505 or comps[0]["post"] != 17619:
+            problems.append(f"parse_compactions: expected one 384505->17619 boundary, got {comps}")
+        crep = render(records, now=NOW, window_min=60, show_usd=False, compactions=comps)
+        if "compactions: 1" not in crep or "LOWER bounds" not in crep:
+            problems.append("render: a compaction must be reported and totals flagged as lower bounds")
+        if "compactions:" in render(records, now=NOW, window_min=60, show_usd=False):
+            problems.append("render: no compactions must print no compaction line")
 
         agg = aggregate(records)
         opus = agg["by_model"].get("claude-opus-4-8", {})
@@ -377,6 +460,27 @@ def selftest() -> int:
             problems.append("_usd: Fable 5.2 output should price at $40/Mtok")
         if _usd({"claude-opus-5-5": dict(one, output=1_000_000)}) != 20.0:
             problems.append("_usd: opus-5-5 should beat the bare 'opus' key")
+        # 1-hour cache writes price at 2x input, 5-minute at the 1.25x column.
+        # opus-5-5 input $4: 1M 5m writes = $5; 1M 1h writes = $8.
+        if _usd({"claude-opus-5-5": dict(one, cache_create=1_000_000)}) != 5.0:
+            problems.append("_usd: 5-minute cache writes should price at 1.25x input")
+        if _usd({"claude-opus-5-5": dict(one, cache_create=1_000_000,
+                                          cache_create_1h=1_000_000)}) != 8.0:
+            problems.append("_usd: 1-hour cache writes should price at 2x input")
+        # end to end: the 1h split is read from usage.cache_creation and summed.
+        f1h = proj / "onehour.jsonl"
+        f1h.write_text(json.dumps({"type": "assistant", "timestamp": "2026-01-01T11:50:00Z",
+            "message": {"model": "claude-opus-5-5", "id": "m1h", "usage": {
+                "input_tokens": 0, "output_tokens": 0,
+                "cache_creation_input_tokens": 1_000_000, "cache_read_input_tokens": 0,
+                "cache_creation": {"ephemeral_1h_input_tokens": 600_000,
+                                   "ephemeral_5m_input_tokens": 400_000}}}}) + "\n")
+        agg1h = aggregate(parse_root(root))["by_model"].get("claude-opus-5-5", {})
+        if agg1h.get("cache_create_1h") != 600_000 or agg1h.get("cache_create") != 1_000_000:
+            problems.append(f"parse: 1-hour cache split not read: {agg1h}")
+        elif abs(_usd({"claude-opus-5-5": agg1h}) - (0.6 * 8 + 0.4 * 5)) > 1e-9:
+            problems.append("_usd: mixed 1h/5m cache writes priced wrong")
+        f1h.unlink()
         # a mixed total names the model it could not price.
         mixed = render([dict(records[0], model="claude-new-thing-9")] + records,
                        now=NOW, window_min=60, show_usd=True)
@@ -423,6 +527,7 @@ def main(argv: list[str]) -> int:
     root = Path(args.dir) if args.dir else DEFAULT_ROOT
     now = datetime.now(timezone.utc)
     records = parse_root(root)
+    compactions = parse_compactions(root)
     if args.json:
         agg = aggregate(records)
         blocks = session_blocks(records)
@@ -434,12 +539,18 @@ def main(argv: list[str]) -> int:
             "blocks": [{"start": b["start"].isoformat(), "tokens": b["tokens"], "n": b["n"]}
                        for b in blocks],
             "burn": burn,
+            "compactions": {"n": len(compactions),
+                            "pre_tokens": sum(c["pre"] for c in compactions),
+                            "post_tokens": sum(c["post"] for c in compactions),
+                            "note": "not in by_model/grand: Claude Code logs no usage "
+                                    "for compaction calls; totals are lower bounds"},
         }
         if args.usd:
             payload["approx_usd"] = _usd(agg["by_model"])
         print(json.dumps(payload, default=str, indent=2))
         return 0
-    print(render(records, now=now, window_min=args.window_min, show_usd=args.usd))
+    print(render(records, now=now, window_min=args.window_min, show_usd=args.usd,
+                 compactions=compactions))
     return 0
 
 
