@@ -219,7 +219,7 @@
     },
     {
       "id": "bmad-code-review",
-      "description": "Review code changes adversarially using parallel review layers (Blind Hunter, Edge Case Hunter, Acceptance Auditor) with structured triage into actionable categories. Use when the user says \"run code review\" or \"review this code\"",
+      "description": "Review code changes adversarially using parallel review layers (Blind Hunter, Edge Case Hunter, Acceptance Auditor) with structured triage into actionable categories. Use when the user explicitly asks for an adversarial, BMAD, or multi-layer code review (e.g. \"run the BMAD code review on this story\", \"adversarial review of my branch\"), or when a dev pipeline invokes it. A plain \"review this code\" or \"run code review\" goes to Claude Code's built-in /code-review instead.",
       "plugins": [
         "workflow-method",
         "workflow-full"
@@ -593,7 +593,7 @@
     },
     {
       "id": "bmad-ux",
-      "description": "Plan UX patterns and design specifications. Use when the user says \"lets create UX design\" or \"create UX specifications\" or \"help me plan the UX\"",
+      "description": "Plan UX patterns and design specifications (DESIGN.md and EXPERIENCE.md) for an app or product. Use when the user says \"lets create UX design\" or \"create UX specifications\" or \"help me plan the UX\". Not for game UI, HUD or in-game menus (use gds-ux)",
       "plugins": [
         "workflow-method",
         "workflow-full"
@@ -1024,7 +1024,7 @@
     },
     {
       "id": "workflow-cli",
-      "description": "Use the workflow `wf` command-line tools on the current project: boot scan and adoption plan (wf start), structural map instead of grepping (wf map), function catalog and probes (wf describe), project starter (wf scaffold), skill-pack install into a repo (wf install), spec pack, story-completion audit, learnings store, memory pack, guardrails, file leases, real-browser E2E (wf browse), mutation gate, local-model baselines, usage readout. Use when the user says \"wf <command>\", asks to map/scan/audit the project with workflow, or a task matches one of the tools below. Distinct from workflow-find (finds skills) and bmad-help (BMAD phase routing).",
+      "description": "Use the workflow `wf` command-line tools on the current project: boot scan and adoption plan (wf start), structural map instead of grepping (wf map), function catalog and probes (wf describe), project starter (wf scaffold), skill-pack install into a repo (wf install), spec pack, story-completion audit, learnings store (wf learn: add/save a learning), memory pack, guardrails, file leases, real-browser E2E (wf browse), mutation gate, local-model baselines, usage readout. Use when the user says \"wf <command>\", asks to map/scan/audit the project with workflow, or a task matches one of the tools below. Distinct from workflow-find (finds skills) and bmad-help (BMAD phase routing).",
       "plugins": [
         "workflow-tools",
         "workflow-full"

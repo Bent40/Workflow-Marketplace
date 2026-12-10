@@ -1,6 +1,6 @@
 ---
 name: bmad-code-review
-description: 'Review code changes adversarially using parallel review layers (Blind Hunter, Edge Case Hunter, Acceptance Auditor) with structured triage into actionable categories. Use when the user says "run code review" or "review this code"'
+description: 'Review code changes adversarially using parallel review layers (Blind Hunter, Edge Case Hunter, Acceptance Auditor) with structured triage into actionable categories. Use when the user explicitly asks for an adversarial, BMAD, or multi-layer code review (e.g. "run the BMAD code review on this story", "adversarial review of my branch"), or when a dev pipeline invokes it. A plain "review this code" or "run code review" goes to Claude Code''s built-in /code-review instead.'
 ---
 
 # Code Review Workflow

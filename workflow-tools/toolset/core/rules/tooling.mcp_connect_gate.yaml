@@ -9,7 +9,7 @@ applies_to:
 requires_capabilities:
   - mcp
 summary: Recommend MCP servers; never auto-connect — gate each on a connect checklist and keep the surface lean.
-short_form: Recommend (don't auto-connect) MCPs; vet metadata for tool-poisoning, prefer first-party + OAuth-scoped, keep to ~5 high-signal servers (>5-7 degrades selection).
+short_form: Recommend (don't auto-connect) MCPs; vet tool metadata, server instructions, served skills and alwaysLoad, prefer first-party + OAuth-scoped, keep to ~5 high-signal servers (>5-7 degrades selection).
 full_text: |
   Connecting an MCP server exposes private data and external accounts and enlarges
   the context/permission surface, so it is a permissioned action: RECOMMEND servers
@@ -27,5 +27,13 @@ full_text: |
       a real performance tax (orchestration.cost_governor), not free capability.
     - Progressive disclosure: load tool DEFINITIONS on demand rather than holding
       every schema in context (fewer servers + lazy schemas beats connecting many).
+    - SERVER INSTRUCTIONS + SERVED SKILLS: vet what the server pushes besides tools —
+      its server instructions (injected into every session; a hosted server may
+      change or A/B-test them per caller, e.g. Context7 4.9.x), any skills it
+      serves (Claude Code 2.1.332+, `server:skill`, can load unprompted and change
+      server-side), and `_meta["anthropic/alwaysLoad"]` (defeats tool-search
+      deferral, so the server costs context every turn). Re-check when its tool
+      or skill list changes. Turning alwaysLoad off or denying served skills is a
+      settings change: ask first.
   This is the runtime form of "recommend, don't connect": the gate is a checklist
   to clear before a connection, not a rule that bans MCP.

@@ -1,0 +1,34 @@
+id: collab.integration_branch
+scope: universal
+severity: medium
+activation: default
+applies_to:
+  - claude
+  - codex
+  - copilot
+  - local
+summary: "When threads cannot push to main, one named integration branch with one owning thread takes every merge; it goes to main at each accepted milestone."
+short_form: 'Threads confined to their own branches (no push to main) use ONE named integration branch owned by ONE thread. Others merge its head into their branch, run the full checks, then ask the owner thread to merge with --no-ff; nobody else pushes to it. At each accepted milestone it goes to main (by pull request when the owner must approve).'
+full_text: |
+  A project's normal rule may be "everything goes straight to main". A thread
+  that is confined to its own branch cannot follow that, and without a stated
+  alternative each thread invents its own merge order and main stays empty.
+  When two or more threads work in parallel and cannot push to main:
+
+  - The project names ONE integration branch and ONE owning thread, and writes
+    both into the project's standing notes (e.g. CLAUDE.md "Project notes"), so
+    no message has to re-explain them.
+  - Any other thread first merges the integration branch's head into its own
+    branch, runs the full checks there, then asks the owning thread to merge it.
+    The owner merges with --no-ff and a body that says what came in.
+  - Nobody but the owner pushes to the integration branch.
+  - At each milestone the owner has accepted, the integration branch goes to
+    main: directly where the owner allows it, by a pull request where the owner
+    must approve. main therefore always holds the last accepted state.
+  - A single thread does not need this: it merges its branch to main if it is
+    allowed to push main, and otherwise asks the owner to merge it (or opens a
+    pull request).
+see_also:
+  - collab.shared_file_lock
+  - local.orchestrator_owns_integration
+  - honesty.no_fake_green

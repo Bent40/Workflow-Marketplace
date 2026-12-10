@@ -33,35 +33,94 @@ def load(path: Path) -> dict | list | None:
         return None
 
 
+def expectation_status(exp: dict) -> str:
+    """'pass' only when passed is literally True, 'fail' only when literally
+    False; anything else (missing, "Cannot determine", 1, "yes") is 'ungraded'.
+    A truthy non-bool must never count as a pass."""
+    v = exp.get("passed") if isinstance(exp, dict) else None
+    if v is True:
+        return "pass"
+    if v is False:
+        return "fail"
+    return "ungraded"
+
+
+def headline(t: dict) -> str:
+    """One-line verdict. Never reads as all-passed while any eval or
+    expectation is ungraded (or nothing was graded at all)."""
+    parts = [f"grader: {t['passed']}/{t['total']} expectations passed"]
+    if t["failed"]:
+        parts.append(f"{t['failed']} failed")
+    if t["ungraded_exps"]:
+        parts.append(f"{t['ungraded_exps']} expectations ungraded")
+    if t["ungraded_evals"]:
+        parts.append(f"{t['ungraded_evals']} evals ungraded "
+                     f"({', '.join(t['ungraded_eval_ids'])})")
+    clean = (t["total"] > 0 and t["passed"] == t["total"]
+             and not t["ungraded_evals"] and not t["ungraded_exps"])
+    if clean:
+        verdict = "ALL PASSED"
+    elif t["failed"]:
+        verdict = "FAILURES"
+    else:
+        verdict = "INCOMPLETE — not all graded"
+    return f"{verdict} · " + " · ".join(parts)
+
+
 def render(run_dir: Path) -> str:
+    return render_with_totals(run_dir)[0]
+
+
+def render_with_totals(run_dir: Path) -> tuple[str, dict]:
     run_meta = load(run_dir / "run.json") or {}
     exec_summary = load(run_dir / "execution-summary.json") or {}
     triggers = load(run_dir / "triggers-result.json")
 
     eval_blocks: list[str] = []
-    grading_total = 0
-    grading_passed = 0
+    t = {"total": 0, "passed": 0, "failed": 0, "ungraded_exps": 0,
+         "ungraded_evals": 0, "ungraded_eval_ids": []}
 
     for res in exec_summary.get("results", []):
         eval_id = str(res.get("eval_id", "?"))
         eval_dir = run_dir / eval_id
-        grading = load(eval_dir / "grading.json")
+        grading_path = eval_dir / "grading.json"
+        grading = load(grading_path)
+        if not isinstance(grading, dict):
+            grading = None
         metrics = res.get("metrics") or load(eval_dir / "metrics.json") or {}
         rc = res.get("return_code")
 
         rows: list[str] = []
-        if grading:
-            for exp in grading.get("expectations", []):
-                passed = bool(exp.get("passed"))
-                grading_total += 1
-                if passed:
-                    grading_passed += 1
-                rows.append(
-                    f'<tr class="{ "pass" if passed else "fail" }">'
-                    f'<td>{ "✔" if passed else "✘" }</td>'
-                    f'<td>{esc(exp.get("text", ""))}</td>'
-                    f'<td>{esc(exp.get("evidence", ""))}</td></tr>'
-                )
+        exps = (grading or {}).get("expectations") or []
+        if not isinstance(exps, list):
+            exps = []
+        if grading is None or not exps:
+            # No grading.json, unreadable grading (error), or nothing graded:
+            # the eval is UNGRADED — it must not silently drop out of the totals.
+            t["ungraded_evals"] += 1
+            t["ungraded_eval_ids"].append(eval_id)
+            why = ("grading error (unreadable grading.json)" if grading_path.is_file()
+                   and grading is None else "no grading.json" if grading is None
+                   else "grading.json has no expectations")
+        for exp in exps:
+            st = expectation_status(exp)
+            t["total"] += 1
+            if st == "pass":
+                t["passed"] += 1
+            elif st == "fail":
+                t["failed"] += 1
+            else:
+                t["ungraded_exps"] += 1
+            mark = {"pass": "✔", "fail": "✘", "ungraded": "?"}[st]
+            exp = exp if isinstance(exp, dict) else {}
+            rows.append(
+                f'<tr class="{st}">'
+                f'<td>{mark}</td>'
+                f'<td>{esc(exp.get("text", ""))}</td>'
+                f'<td>{esc(exp.get("evidence", ""))}'
+                f'{" (UNGRADED: passed=" + esc(repr(exp.get("passed"))) + ")" if st == "ungraded" else ""}'
+                f'</td></tr>'
+            )
 
         feedback = (grading or {}).get("eval_feedback") or {}
         feedback_html = ""
@@ -97,7 +156,7 @@ def render(run_dir: Path) -> str:
         <section class="eval">
           <h3>Eval {esc(eval_id)} <span class="muted">rc={esc(rc)} · {esc(metrics.get('elapsed_s', '?'))}s</span></h3>
           <p class="muted">Tool calls: {esc(tool_summary)} · output {esc(metrics.get('output_chars', 0))}b · transcript {esc(metrics.get('transcript_chars', 0))}b</p>
-          { '<table><thead><tr><th></th><th>Expectation</th><th>Evidence</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table>' if rows else '<p class="muted">No grading.json yet.</p>' }
+          { '<table><thead><tr><th></th><th>Expectation</th><th>Evidence</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table>' if rows else '<p class="fail-note">UNGRADED — ' + esc(why) + '.</p>' }
           {feedback_html}
           <details><summary>Artifacts</summary>{artifacts_listing or '<p class="muted">No artifacts captured.</p>'}</details>
         </section>
@@ -127,11 +186,11 @@ def render(run_dir: Path) -> str:
     if exec_summary:
         artifact_summary = (
             f"<p>Executed {exec_summary.get('executed', 0)} / {exec_summary.get('total', 0)} "
-            f"evals · {exec_summary.get('exec_failures', 0)} execution failures · "
-            f"grader: {grading_passed}/{grading_total} expectations passed</p>"
+            f"evals · {exec_summary.get('exec_failures', 0)} execution failures</p>"
         )
+    headline_text = headline(t)
 
-    return f"""<!doctype html>
+    return (f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Eval Run — {esc(run_meta.get('skill_name','?'))}</title>
 <style>
   body {{ font: 14px/1.5 system-ui, sans-serif; max-width: 1080px; margin: 2em auto; color: #222; padding: 0 1em; }}
@@ -145,6 +204,9 @@ def render(run_dir: Path) -> str:
   tr.pass td:first-child {{ color: #2c8a3a; font-weight: 700; }}
   tr.fail td:first-child {{ color: #b3261e; font-weight: 700; }}
   tr.fail {{ background: #fdf3f2; }}
+  tr.ungraded td:first-child, .fail-note {{ color: #a15c00; font-weight: 700; }}
+  tr.ungraded {{ background: #fff6e5; }}
+  .headline {{ font-size: 1.15em; font-weight: 700; }}
   details.feedback {{ margin-top: 0.6em; padding: 0.4em 0.7em; background: #fff8e1; border-radius: 4px; }}
   details summary {{ cursor: pointer; font-weight: 600; }}
   code {{ background: #eee; padding: 1px 4px; border-radius: 3px; }}
@@ -156,11 +218,12 @@ def render(run_dir: Path) -> str:
   isolation: {esc(run_meta.get('isolation','?'))} ·
   started: {esc(run_meta.get('started_at','?'))}
 </div>
+<p class="headline">{esc(headline_text)}</p>
 {artifact_summary}
 {''.join(eval_blocks)}
 {triggers_html}
 </body></html>
-"""
+""", t)
 
 
 def main() -> int:
@@ -175,8 +238,10 @@ def main() -> int:
         return 2
 
     out = args.output or (run_dir / "report.html")
-    out.write_text(render(run_dir), encoding="utf-8")
+    html_text, totals = render_with_totals(run_dir)
+    out.write_text(html_text, encoding="utf-8")
     print(str(out))
+    print(headline(totals), file=sys.stderr)
     return 0
 
 

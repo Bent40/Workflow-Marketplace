@@ -538,10 +538,10 @@ When a change introduces a security gap, flag it visibly the moment it appears
 and propose a fix before continuing — do not defer it to a later review pass.
 (The "done" gate for this is dod.no_known_high_severity_security.)
 
-## Label every number assumed, chosen or measured; say what is a guess, unchecked or measured and where it ran; never claim feel or fun — show the owner what to look at.
+## Label every number assumed, chosen or measured; say what is a guess, unchecked or measured and where it ran; state a cost as what is given up, not as time unless measured; never claim feel or fun — show the owner what to look at.
 <!-- rule:honesty.label_what_you_know severity:high -->
 
-**Tag every number ASSUMED / CHOSEN / MEASURED. Say plainly what is a guess, what is unchecked, what was measured and WHERE it ran. Never claim something "feels good" — the owner judges feel and fun; tell them what to look at and push the file, screenshot or video they need, at real size, the way they will really see it.**
+**Tag every number ASSUMED / CHOSEN / MEASURED. Say plainly what is a guess, what is unchecked, what was measured and WHERE it ran. State a cost or trade-off as what is given up, never as a time estimate unless the time was MEASURED. Never claim something "feels good" — the owner judges feel and fun; tell them what to look at and push the file, screenshot or video they need, at real size, the way they will really see it.**
 
 The owner must be able to tell, line by line, how much weight a statement can
 carry.
@@ -551,6 +551,9 @@ carry.
   and how it ran, e.g. "measured: CI run 812", "measured: local, 3 runs").
 - Say plainly what is a guess, what is unchecked, and what was measured.
   "Code complete" is not "validated live" (honesty.no_fake_green).
+- State a cost or trade-off as what is given up (a feature, a check, a
+  risk taken), not as a time estimate ("adds two days"). A time figure is
+  allowed only when it was MEASURED, and then it carries that label.
 - Feel, fun, look and taste are the owner's call. Never claim something feels
   good or looks right; tell them what to look at and where.
 - Show things the way the owner will really see them: in the product, at real
@@ -1072,10 +1075,34 @@ integration — stub or mock it and continue.
   what must replace it.
 - Record it as deferred follow-up so it is not mistaken for finished work.
 
+## When threads cannot push to main, one named integration branch with one owning thread takes every merge; it goes to main at each accepted milestone.
+<!-- rule:collab.integration_branch severity:medium -->
+
+**Threads confined to their own branches (no push to main) use ONE named integration branch owned by ONE thread. Others merge its head into their branch, run the full checks, then ask the owner thread to merge with --no-ff; nobody else pushes to it. At each accepted milestone it goes to main (by pull request when the owner must approve).**
+
+A project's normal rule may be "everything goes straight to main". A thread
+that is confined to its own branch cannot follow that, and without a stated
+alternative each thread invents its own merge order and main stays empty.
+When two or more threads work in parallel and cannot push to main:
+
+- The project names ONE integration branch and ONE owning thread, and writes
+  both into the project's standing notes (e.g. CLAUDE.md "Project notes"), so
+  no message has to re-explain them.
+- Any other thread first merges the integration branch's head into its own
+  branch, runs the full checks there, then asks the owning thread to merge it.
+  The owner merges with --no-ff and a body that says what came in.
+- Nobody but the owner pushes to the integration branch.
+- At each milestone the owner has accepted, the integration branch goes to
+  main: directly where the owner allows it, by a pull request where the owner
+  must approve. main therefore always holds the last accepted state.
+- A single thread does not need this: it merges its branch to main if it is
+  allowed to push main, and otherwise asks the owner to merge it (or opens a
+  pull request).
+
 ## Small fast steps; say what is lost before cutting; close finished threads, keep the rest moving; after 3 failed attempts get a review, then bring it to the owner.
 <!-- rule:collab.owner_working_style severity:medium -->
 
-**Work in small, fast steps. Before cutting or disabling anything, say what we lose — fix rather than disable. Done thread → close it; otherwise keep it moving. Not fixed after 3 attempts → get an independent review, then bring it to the owner with the review.**
+**Work in small, fast steps. Before cutting or disabling anything, say what we lose — fix rather than disable. Done thread → close it; otherwise keep it moving. Not fixed after 3 attempts → get an independent review, then bring it to the owner with the review. A standing rule the owner gives goes into the project's CLAUDE.md "Project notes", not only into memory.**
 
 - Small, fast steps the owner can follow and stop.
 - Before cutting or disabling anything, say what we lose; prefer the fix
@@ -1088,6 +1115,11 @@ integration — stub or mock it and continue.
   then bring it to the owner with the attempts and the review. For a
   third-party defect, guardrails.two_strikes_third_party switches layer after
   two.
+- When the owner states a standing rule ("from now on…", "never…"), write it
+  into the project's CLAUDE.md "Project notes" (outside the `wf start`
+  markers) as well as into memory. Memory can be cut, truncated or not
+  loaded; the always-loaded file is where a standing rule survives.
+  `wf start --verify` flags notes that no longer match the project.
 
 ## When a fresh structural map exists, query it for file:line targets before scanning the tree.
 <!-- rule:context.map_first_retrieval severity:medium -->
@@ -2061,7 +2093,7 @@ the decision log, and flag it for review.
 ## Recommend MCP servers; never auto-connect — gate each on a connect checklist and keep the surface lean.
 <!-- rule:tooling.mcp_connect_gate severity:medium -->
 
-**Recommend (don't auto-connect) MCPs; vet metadata for tool-poisoning, prefer first-party + OAuth-scoped, keep to ~5 high-signal servers (>5-7 degrades selection).**
+**Recommend (don't auto-connect) MCPs; vet tool metadata, server instructions, served skills and alwaysLoad, prefer first-party + OAuth-scoped, keep to ~5 high-signal servers (>5-7 degrades selection).**
 
 Connecting an MCP server exposes private data and external accounts and enlarges
 the context/permission surface, so it is a permissioned action: RECOMMEND servers
@@ -2079,6 +2111,14 @@ connect-gate:
     a real performance tax (orchestration.cost_governor), not free capability.
   - Progressive disclosure: load tool DEFINITIONS on demand rather than holding
     every schema in context (fewer servers + lazy schemas beats connecting many).
+  - SERVER INSTRUCTIONS + SERVED SKILLS: vet what the server pushes besides tools —
+    its server instructions (injected into every session; a hosted server may
+    change or A/B-test them per caller, e.g. Context7 4.9.x), any skills it
+    serves (Claude Code 2.1.332+, `server:skill`, can load unprompted and change
+    server-side), and `_meta["anthropic/alwaysLoad"]` (defeats tool-search
+    deferral, so the server costs context every turn). Re-check when its tool
+    or skill list changes. Turning alwaysLoad off or denying served skills is a
+    settings change: ask first.
 This is the runtime form of "recommend, don't connect": the gate is a checklist
 to clear before a connection, not a rule that bans MCP.
 
@@ -2105,7 +2145,7 @@ cheaper option genuinely will not cover the need.
 ## Persistent project facts supersede — record the new value (it closes the old) and retract a fact that stops holding; trust live recall.
 <!-- rule:memory.supersede_not_append severity:low -->
 
-**When a project fact changes, record the new one (wf learn add auto-supersedes the contradicting live fact) and retract a fact that no longer holds — never let stale and current facts both sit live.**
+**When a project fact changes, record the new one (wf learn add auto-supersedes the contradicting live fact) and retract a fact that no longer holds — never let stale and current facts both sit live. Keep an agent memory index to one-line pointers inside its load limit (wf memory index).**
 
 A persistent project-fact store is only trustworthy if a CHANGED fact does not
 leave its stale predecessor live next to it. When a durable project-operational
@@ -2119,6 +2159,13 @@ and reach for `--all` only when you need the history. This keeps the store small
 and correct (no "FOO=bar" sitting beside a later "FOO=baz"). Scope stays as ever:
 only durable facts ABOUT THE PROJECT belong here — never ephemeral toolset/skill
 reflections (CLAUDE.md, DECISIONS D4).
+
+The same holds for an agent's own memory index (e.g. a Claude Code MEMORY.md
+with one file per subject): an index line is a one-line pointer, not the
+fact itself, and the index must stay inside what gets loaded. `wf memory
+index --dir <memory dir>` flags an index line over its cap, an index past the
+load limit, a memory file over its size limit and a link to a missing file,
+and says how to split each one.
 
 ## When a project opts into trace capture, record one ground-truth process trail at task completion — the lighter end-of-task capture, never a fabricated label.
 <!-- rule:orchestration.trace_capture_on_completion severity:low -->

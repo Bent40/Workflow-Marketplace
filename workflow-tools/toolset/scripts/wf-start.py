@@ -1144,7 +1144,7 @@ def render_block(boot: dict, profile: dict, addons_sel: list[tuple[str, dict]],
                      "(wf learn · wf trace · wf install check).")
     gates = profile.get("gates") or []
     tail = f"Gates on: {' · '.join(gates)}. " if gates else ""
-    lines.append(f"{tail}Re-scan: `wf start`.")
+    lines.append(f"{tail}Re-scan: `wf start` · is this block still true? `wf start --verify`.")
     lines.append(BLOCK_END)
     return "\n".join(l for l in lines if l != "")
 
@@ -3156,6 +3156,8 @@ def selftest() -> int:
                 or (rec2.get("activation") or {}).get("profile") != "game":
             problems.append(f"skill overrides (creation): greenfield removal wrong: {r2.stdout[-200:]}")
 
+    _selftest_verify(problems)
+
     if problems:
         print("wf start selftest: FAIL")
         for p in problems:
@@ -3190,9 +3192,211 @@ def selftest() -> int:
         "idempotent re-run, re-run updates only wf-managed entries, removal "
         "deletes only wf entries, invalid JSON fails closed, plan shows "
         "before/after @200K/1M, observer never plans it, creation mode "
-        "plans+applies it after install and greenfield removal keeps the receipt)"
+        "plans+applies it after install and greenfield removal keeps the receipt. "
+        "--verify: exact commit count since CLAUDE.md; 'not started' block (advisory "
+        "when the scanner agrees) and note flagged after commits, quoted phrase "
+        "ignored; age limit reset by a receipt; phase vs fresh scan STALE; no-git "
+        "and never-committed skipped with a reason)"
     )
     return 0
+
+
+# ── --verify: the block and project notes still tell the truth ──────────────
+# Field case: a project many milestones in still told every new thread it had
+# "not started", because nothing re-checked what `wf start` had written. This
+# compares what CLAUDE.md claims with the project's real state (a fresh BMAD
+# scan + git activity since CLAUDE.md last changed). Read-only.
+
+PHASE_RE = re.compile(r"current phase: \*\*([^*]+)\*\*")
+NOT_STARTED_RE = re.compile(
+    r"(?i)\b(not (yet )?started|has ?n[o']t (yet )?started|nothing (is )?built yet)\b")
+# CHOSEN thresholds (tunable with --verify-commits / code): commits since
+# CLAUDE.md last changed that make a "not started" claim suspect, and that make
+# any block overdue for a re-scan.
+VERIFY_NOT_STARTED_COMMITS = 5
+VERIFY_STALE_COMMITS = 30
+
+
+def _verify_baseline(root: Path) -> tuple[int | None, str]:
+    """(commits since the later of: the last commit that touched CLAUDE.md,
+    the last `wf start` receipt), and a label. A re-scan that writes the
+    receipt (`wf start --write` / `--apply`) resets the count, so the fix
+    the check suggests always clears it. (None, reason) when not countable."""
+    if _git(root, "rev-parse", "--is-inside-work-tree") != "true":
+        return None, "not a git repo — commit-based checks skipped"
+    if _git(root, "rev-parse", "--is-shallow-repository") == "true":
+        return None, "shallow clone — commit-based checks skipped (history is cut)"
+    best: tuple[int, str] | None = None
+    sha = _git(root, "log", "-1", "--format=%H", "--", "CLAUDE.md")
+    if sha:
+        n = _git(root, "rev-list", "--count", f"{sha}..HEAD")
+        if n and n.isdigit():
+            day = (_git(root, "log", "-1", "--format=%cs", sha) or "")
+            best = (int(n), f"CLAUDE.md last committed ({day})")
+    gen = _read_prior_boot(root).get("generated")
+    if gen:
+        n = _git(root, "rev-list", "--count", f"--since={gen}", "HEAD")
+        if n and n.isdigit() and (best is None or int(n) < best[0]):
+            best = (int(n), f"the last `wf start` receipt ({str(gen)[:10]})")
+    if best is None:
+        return None, ("CLAUDE.md never committed and no `wf start` receipt — "
+                      "commit-based checks skipped")
+    return best[0], f"{best[0]} commit(s) since {best[1]}"
+
+
+def _quoted(line: str, m: re.Match) -> bool:
+    """The phrase sits inside quotes or backticks (a line ABOUT the phrase)."""
+    before = line[:m.start()]
+    return any(before.count(q) % 2 == 1 for q in ('"', "`")) \
+        or before.rstrip().endswith(("‘", "“"))
+
+
+def verify_state(root: Path, stale_commits: int = VERIFY_STALE_COMMITS) -> dict:
+    """{'stale': [..], 'check': [..], 'info': [..]} — stale = the block disagrees
+    with the project or is overdue (exit 1); check = a line to look at
+    (advisory, exit 0)."""
+    out: dict[str, list[str]] = {"stale": [], "check": [], "info": []}
+    cm = root / "CLAUDE.md"
+    if not cm.is_file():
+        out["info"].append("no CLAUDE.md — nothing to verify")
+        return out
+    text = cm.read_text(encoding="utf-8", errors="replace")
+    has_block = BLOCK_START in text and BLOCK_END in text
+    if has_block:
+        pre, _, rest = text.partition(BLOCK_START)
+        block, _, post = rest.partition(BLOCK_END)
+        outside = pre + post
+    else:
+        block, outside = "", text
+        out["info"].append("no `wf start` block in CLAUDE.md — checking notes only")
+
+    commits, since = _verify_baseline(root)
+    if commits is None:
+        out["info"].append(since)
+
+    m = PHASE_RE.search(block)
+    claimed = m.group(1).strip() if m else None
+    if has_block and claimed:
+        fresh = scan_bmad(root)
+        now = fresh.get("phase") if fresh.get("state") != "none" else None
+        if now and now != claimed:
+            out["stale"].append(f"block says phase **{claimed}**, a fresh scan says "
+                                f"**{now}** — refresh the block")
+        elif claimed.startswith("0-") and commits is not None \
+                and commits >= VERIFY_NOT_STARTED_COMMITS:
+            # the scanner agrees, so re-scanning can't fix it: the plans live
+            # where the scanner does not look. Advisory, never a nag.
+            out["check"].append(f"block says **{claimed}** but there are {since} — "
+                                "the scanner can't see this project's plans; say in "
+                                "Project notes where they live and what stage it is at")
+    if has_block and commits is not None and commits >= stale_commits:
+        out["stale"].append(f"block not re-scanned in {since} (CHOSEN limit "
+                            f"{stale_commits}) — re-scan with `wf start --write`")
+    if commits is not None and commits >= VERIFY_NOT_STARTED_COMMITS:
+        for ln in outside.splitlines():
+            hit = NOT_STARTED_RE.search(ln)
+            if hit and not _quoted(ln, hit):
+                out["check"].append(f"notes say \"{ln.strip()[:120]}\" but there are "
+                                    f"{since} — still true?")
+    return out
+
+
+def render_verify(res: dict) -> str:
+    lines = []
+    if res["stale"]:
+        lines.append(f"wf start --verify: STALE ({len(res['stale'])})")
+        lines += [f"  STALE {s}" for s in res["stale"]]
+    else:
+        lines.append("wf start --verify: OK")
+    lines += [f"  CHECK {c}" for c in res["check"]]
+    lines += [f"  info  {i}" for i in res["info"]]
+    if res["stale"] or res["check"]:
+        lines.append("  next: re-scan with `wf start --write` and commit "
+                     f"{BOOT_REL} (the receipt resets the count for the next clone), "
+                     "`wf start --apply --profile <id>` to rewrite the block; fix a stale "
+                     "Project-notes line by hand (text outside the markers is yours)")
+    return "\n".join(lines)
+
+
+def _selftest_verify(problems: list[str]) -> None:
+    def g(root: Path, *a: str) -> None:
+        subprocess.run(["git", "-C", str(root), *a], capture_output=True, check=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+
+    def work(root: Path, n: int, tag: str) -> None:
+        for i in range(n):
+            (root / f"{tag}{i}.py").write_text("x = 1\n")
+            g(root, "add", f"{tag}{i}.py"); g(root, "commit", "-qm", f"{tag} {i}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        g(root, "init", "-q")
+        work(root, 2, "pre")  # history BEFORE the block must not count
+        block = (BLOCK_START + "\n## Active workflow toolset\nEntry points: x · "
+                 "current phase: **0-not-started**, next: `bmad-product-brief`\n" + BLOCK_END)
+        (root / "CLAUDE.md").write_text(
+            "# demo\n\n## Project notes\n\n- Status: not started yet.\n"
+            "- Never tell the owner \"not started\" without checking.\n"
+            "- We're not started on v2.\n\n" + block + "\n")
+        g(root, "add", "-A"); g(root, "commit", "-qm", "block")
+        n0, _ = _verify_baseline(root)
+        if n0 != 0:
+            problems.append(f"verify: commits since the CLAUDE.md commit must be exactly 0, got {n0}")
+        r0 = verify_state(root)
+        if r0["stale"] or r0["check"]:
+            problems.append(f"verify: fresh block flagged: {r0}")
+        work(root, VERIFY_NOT_STARTED_COMMITS, "w")
+        n1, _ = _verify_baseline(root)
+        if n1 != VERIFY_NOT_STARTED_COMMITS:
+            problems.append(f"verify: expected {VERIFY_NOT_STARTED_COMMITS} commits since, got {n1}")
+        r1 = verify_state(root)
+        if r1["stale"]:
+            problems.append(f"verify: scanner-agrees 'not started' must be advisory, not STALE: {r1}")
+        if not any("scanner can't see" in c for c in r1["check"]):
+            problems.append(f"verify: 'not started' block with activity not flagged: {r1}")
+        if not any("not started yet" in c for c in r1["check"]):
+            problems.append(f"verify: 'not started' project note not flagged: {r1}")
+        if not any("We're not started" in c for c in r1["check"]):
+            problems.append(f"verify: an apostrophe hid a 'not started' note: {r1}")
+        if any("Never tell the owner" in c for c in r1["check"]):
+            problems.append(f"verify: a quoted 'not started' was flagged: {r1}")
+        r2 = verify_state(root, stale_commits=3)
+        if not any("not re-scanned" in s for s in r2["stale"]):
+            problems.append(f"verify: age limit did not fire: {r2}")
+        # phase disagreement with a fresh scan: a full BMAD install with a brief
+        _mk(root, "_bmad/_config/manifest.yaml", "installation:\n  version: 6.8.0\n")
+        _mk(root, "_bmad-output/planning-artifacts/product-brief.md", "# brief\n")
+        fresh = scan_bmad(root)
+        if fresh.get("state") != "none" and fresh.get("phase") != "0-not-started":
+            r3 = verify_state(root)
+            if not any("a fresh scan says" in s for s in r3["stale"]):
+                problems.append(f"verify: phase mismatch not flagged: {r3}")
+        else:
+            problems.append(f"verify fixture: BMAD fixture did not scan past phase 0: {fresh}")
+        cli = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--dir", td,
+                              "--verify"], capture_output=True, text=True, timeout=60,
+                             stdin=subprocess.DEVNULL)
+        if cli.returncode != 1 or "STALE" not in cli.stdout:
+            problems.append(f"verify CLI: expected exit 1 + STALE, got {cli.returncode}: {cli.stdout[-200:]}")
+        # a re-scan receipt resets the count (the suggested fix clears the age check)
+        future = datetime.now(timezone.utc).replace(microsecond=0)
+        from datetime import timedelta
+        _mk(root, str(BOOT_REL), json.dumps({"generated": (future + timedelta(seconds=5)).isoformat()}))
+        r5 = verify_state(root, stale_commits=3)
+        if any("not re-scanned" in s for s in r5["stale"]):
+            problems.append(f"verify: a fresh receipt did not reset the age count: {r5}")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "CLAUDE.md").write_text("# demo\n- not started\n")
+        r4 = verify_state(root)
+        if r4["stale"] or r4["check"] or not any("not a git repo" in i for i in r4["info"]):
+            problems.append(f"verify: no-git project must be skipped and say why: {r4}")
+        g(root, "init", "-q")
+        work(root, 6, "w")
+        r6 = verify_state(root)
+        if r6["stale"] or not any("never committed" in i for i in r6["info"]):
+            problems.append(f"verify: uncommitted CLAUDE.md must be skipped and say why: {r6}")
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
@@ -3276,6 +3480,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--eval-corpus", nargs="?", const="-", metavar="PATH",
                     help="emit the invocation-rate eval corpus (JSONL) to "
                     "PATH or stdout; graded runs need bmad-eval-runner")
+    ap.add_argument("--verify", action="store_true",
+                    help="read-only: does the CLAUDE.md block (phase) and its Project "
+                    "notes still match the project? Exit 1 when STALE (doctor check 48)")
+    ap.add_argument("--verify-commits", type=int, default=VERIFY_STALE_COMMITS,
+                    help="--verify: commits since CLAUDE.md last changed before the "
+                    f"block counts as overdue (CHOSEN default {VERIFY_STALE_COMMITS})")
     ap.add_argument("--selftest", action="store_true", help="run built-in self-test")
     return ap
 
@@ -3301,6 +3511,11 @@ def main(argv: list[str]) -> int:
     root = _caller_dir(args.dir)
     if not root.is_dir():
         _die(f"not a directory: {root}")
+
+    if args.verify:
+        res = verify_state(root, stale_commits=args.verify_commits)
+        print(render_verify(res))
+        return 1 if res["stale"] else 0
 
     if args.skill_listing:
         text, _warns = render_skill_listing(root)

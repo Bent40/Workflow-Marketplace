@@ -87,8 +87,8 @@ MANIFEST_VERSION = 1
 # forgotten bump is still caught: `wf install check` WARNs (exit 0) when the
 # installed rules are behind this toolset. History: 1 = up to 2026-11-08;
 # 2 = thread, quality & resource rules (core/DECISIONS.md D8);
-# 3 = owner reporting method (D10).
-RULES_VERSION = 3
+# 3 = owner reporting method (D10); 4 = user-suggested rules (D11).
+RULES_VERSION = 4
 RULES_DIR = REPO_ROOT / "core" / "rules"
 
 
@@ -144,6 +144,7 @@ WORKFLOW_SKILLS = (
     "workflow-start",
     "workflow-find",
     "workflow-cli",
+    "workflow-delegate",
     "telegram-bridge",
     "telegram-bridge-setup",
 )

@@ -535,24 +535,81 @@ EARS_LEAD_PATTERN = {
 }
 
 
+# Advisory wording lints (notes only — never smells, failures or exit-code
+# changes). Adapted from BMAD-METHOD v7.2.0 spec_lint.py (MIT, (c) BMad Code, LLC).
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.;!?])\s+")
+VAGUE_QUALIFIER_RE = re.compile(
+    r"\b(fast|quickly|seamless(?:ly)?|robust(?:ly)?|appropriate(?:ly)?|"
+    r"graceful(?:ly)?|user[- ]friendly|intuitive(?:ly)?|efficient(?:ly)?|"
+    r"easy|easily|as needed|as appropriate|if necessary|where possible|"
+    r"as soon as possible|timely|adequate(?:ly)?|reasonable|reasonably|"
+    r"flexible|simple|minimal|optimal(?:ly)?|sufficient(?:ly)?|etc\.?)(?!\w)",
+    re.IGNORECASE)
+PASSIVE_PARTICIPLES = (
+    "validated", "stored", "displayed", "sent", "logged", "created", "updated",
+    "deleted", "processed", "saved", "notified", "shown", "rejected", "accepted",
+    "returned", "generated", "recorded", "removed", "added", "checked",
+    "verified", "calculated", "computed", "encrypted", "persisted", "retrieved",
+    "loaded", "rendered", "triggered", "handled", "published", "emitted",
+    "archived", "cached", "sorted", "filtered", "reported", "applied")
+PASSIVE_SHALL_RE = re.compile(
+    r"\bshall\s+(?:not\s+)?be\s+(?:\w+ly\s+)?(" + "|".join(PASSIVE_PARTICIPLES)
+    + r")\b", re.IGNORECASE)
+BY_ACTOR_RE = re.compile(r"\bby\s+(?:the\s+|a\s+|an\s+)?[A-Za-z_`]", re.IGNORECASE)
+MAX_CLAUSE_WORDS = 25
+
+
+def ears_wording_lints(text: str) -> list[dict]:
+    """Advisory wording lints over one AC: ears-multiple-shall,
+    ste-vague-qualifier, ste-passive-shall, ste-sentence-length. Returns
+    [{rule, msg}] — notes for the author, never a smell or a failure."""
+    lints: list[dict] = []
+    sentences = [s for s in SENTENCE_SPLIT_RE.split(text.strip()) if s.strip()]
+    for s in sentences:
+        n_shall = len(SHALL_RE.findall(s))
+        if n_shall > 1:
+            lints.append({"rule": "ears-multiple-shall",
+                          "msg": f"{n_shall} 'shall's in one sentence — split into "
+                                 "atomic lines, one 'shall' each"})
+        for m in PASSIVE_SHALL_RE.finditer(s):
+            if not BY_ACTOR_RE.search(s[m.end():]):
+                lints.append({"rule": "ste-passive-shall",
+                              "msg": f"actorless '{m.group(0)}' — name the actor "
+                                     "('the <component> shall …' or '… by <actor>')"})
+        words = len(s.split())
+        if words > MAX_CLAUSE_WORDS:
+            lints.append({"rule": "ste-sentence-length",
+                          "msg": f"{words} words in one clause (> {MAX_CLAUSE_WORDS}) "
+                                 "— split it"})
+    vague = sorted({m.group(1).lower() for m in VAGUE_QUALIFIER_RE.finditer(text)})
+    if vague:
+        lints.append({"rule": "ste-vague-qualifier",
+                      "msg": "vague qualifier(s) " + ", ".join(f"'{v}'" for v in vague)
+                             + " — replace with a measurable criterion"})
+    return lints
+
+
 def ears_classify(text: str) -> dict:
     """Classify one AC against the five EARS patterns. Returns
-    {pattern: str|None, shall: bool, note: str}. `pattern` is None when the AC
-    carries no 'shall' (fits no pattern — a smell to rewrite or confirm
-    non-behavioral)."""
+    {pattern: str|None, shall: bool, note: str, lints: list}. `pattern` is None
+    when the AC carries no 'shall' (fits no pattern — a smell to rewrite or
+    confirm non-behavioral). `lints` are advisory wording notes (never smells)."""
     has_shall = bool(SHALL_RE.search(text))
     lead = EARS_LEAD_RE.match(text)
     kw = lead.group(1).lower() if lead else None
+    lints = ears_wording_lints(text)
     if not has_shall:
-        return {"pattern": None, "shall": False,
+        return {"pattern": None, "shall": False, "lints": lints,
                 "note": "no 'shall' — fits no EARS pattern (rewrite as one of the "
                         "five shapes, or confirm it is a non-behavioral AC)"}
     if kw:
         note = ""
         if kw == "if" and not THEN_RE.search(text):
             note = "IF without an explicit THEN — tighten to 'IF … THEN the system shall …'"
-        return {"pattern": EARS_LEAD_PATTERN[kw], "shall": True, "note": note}
-    return {"pattern": "Ubiquitous (the system shall …)", "shall": True, "note": ""}
+        return {"pattern": EARS_LEAD_PATTERN[kw], "shall": True, "note": note,
+                "lints": lints}
+    return {"pattern": "Ubiquitous (the system shall …)", "shall": True, "note": "",
+            "lints": lints}
 
 
 def render_ears_report(acs: list[str], story_name: str) -> tuple[str, int]:
@@ -568,6 +625,7 @@ def render_ears_report(acs: list[str], story_name: str) -> tuple[str, int]:
     out.append("(data-shape / UI-layout) AC, where EARS does not apply. Advisory only.")
     out.append("")
     smells = 0
+    lint_count = 0
     if not acs:
         out.append("  (no acceptance criteria parsed)")
     for i, a in enumerate(acs, 1):
@@ -581,11 +639,16 @@ def render_ears_report(acs: list[str], story_name: str) -> tuple[str, int]:
         line = f"  {mark} [{label}] AC{i}. {text}"
         if c["note"]:
             line += f"\n        note: {c['note']}"
+        for lint in c["lints"]:
+            lint_count += 1
+            line += f"\n        note [{lint['rule']}]: {lint['msg']}"
         out.append(line)
     out.append("")
     shaped = len(acs) - smells
     out.append(f"Summary: {shaped}/{len(acs)} acceptance criteria are EARS-shaped; "
                f"{smells} fit no pattern (smell — rewrite or confirm non-behavioral).")
+    if lint_count:
+        out.append(f"Wording notes: {lint_count} (advisory — not counted as smells).")
     out.append("───────────────────────────────────────────────────────────────")
     return "\n".join(out), smells
 
@@ -725,6 +788,38 @@ Status: ready-for-dev
     if smells != 1:
         problems.append(f"EARS report: expected 1 smell, got {smells}")
 
+    # EARS wording lints (advisory): each rule fires on its planted case, and
+    # clean EARS lines (incl. a passive WITH an actor) trigger none.
+    lint_cases = [
+        ("The system shall validate input and shall log the result.",
+         {"ears-multiple-shall"}),
+        ("When saving, the system shall respond quickly and handle errors gracefully.",
+         {"ste-vague-qualifier"}),
+        ("When the form is submitted, the email shall be validated.",
+         {"ste-passive-shall"}),
+        ("When the user submits the registration form with every required field "
+         "filled in, the system shall send one confirmation email to the address "
+         "entered in the form within the session.", {"ste-sentence-length"}),
+        ("The service shall be user-friendly and intuitive.", {"ste-vague-qualifier"}),
+    ]
+    for txt, want in lint_cases:
+        got = {x["rule"] for x in ears_classify(txt)["lints"]}
+        if got != want:
+            problems.append(f"EARS lint: '{txt[:30]}' expected {sorted(want)}, "
+                            f"got {sorted(got)}")
+    clean_lines = [c[0] for c in ears_cases] + [
+        "When the form is submitted, the email shall be validated by the API gateway.",
+        "The system shall reject a fastidious payload.",  # 'fast' is word-bounded
+    ]
+    for txt in clean_lines:
+        got = ears_classify(txt)["lints"]
+        if got:
+            problems.append(f"EARS lint: clean line '{txt[:30]}' raised "
+                            f"{[x['rule'] for x in got]}")
+    rep2, smells2 = render_ears_report([lint_cases[0][0], lint_cases[2][0]], "fx")
+    if smells2 != 0 or "ears-multiple-shall" not in rep2 or "advisory" not in rep2:
+        problems.append("EARS lint: lints must render as advisory notes, not smells")
+
     # Tool-evidence gate: a [x] task against an EMPTY diff is a zero-evidence
     # completion claim — 0 changed files, the [x] task is a contradiction, and
     # --block fails.
@@ -778,7 +873,8 @@ Status: ready-for-dev
           "UNVERIFIED + --block exits non-zero; negative control is EVIDENCE; "
           "[x]-no-evidence is a contradiction; story self-text excluded from "
           "evidence; unparseable story fails closed; EARS lint recognizes the 5 "
-          "patterns + the no-shall smell; zero-evidence empty-diff [x] claim blocks; --test-changes catches deleted/"
+          "patterns + the no-shall smell + 4 advisory wording lints with clean "
+          "negative controls; zero-evidence empty-diff [x] claim blocks; --test-changes catches deleted/"
           "removed tests, removed assertions, added skips, gate-file edits, loosened "
           "limits and skipped hooks, and leaves a plain fix + new test clean)")
     return 0

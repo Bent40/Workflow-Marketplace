@@ -11,7 +11,7 @@ exit code, so everything is usable through one entry point.
     wf compress-context [root] [...]  -> scripts/compress-context.py
     wf map build|query|check [...]    -> scripts/wf-map.py
     wf validate [--repair-handoff]    -> scripts/wf-validate.py
-    wf memory init|check|refresh      -> scripts/wf-memory.py
+    wf memory init|check|refresh|index -> scripts/wf-memory.py
     wf learn add|list|search|prune|export|check  -> scripts/wf-learn.py
     wf context list|show|pack|check   -> scripts/wf-context.py
     wf spec init|check|split|markers|analyze <feat>   -> scripts/wf-spec.py
@@ -95,7 +95,7 @@ Commands:
   compress-context [root]   compact repo/context map (compress-context.py)
   map build|query <term>|check  persistent structural map: query file:line targets instead of scanning; hash-verified staleness (wf-map.py)
   validate [--repair-handoff]  run declared validation commands (wf-validate.py)
-  memory init|check|refresh    project memory pack (wf-memory.py)
+  memory init|check|refresh|index  project memory pack; index = agent memory hygiene (wf-memory.py)
   learn add|list|search|prune|export|check  project-learnings store (wf-learn.py)
   context list|show|pack|check  context-tag registry (wf-context.py)
   spec init|check|split|markers|analyze <feat>  spec pack: constitution gate + marker scan + pre-impl coverage/consistency sweep (wf-spec.py)

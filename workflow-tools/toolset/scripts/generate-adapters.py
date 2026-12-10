@@ -660,6 +660,59 @@ def render_local_review(rules: list[dict], profile: dict) -> str:
     return "\n".join(out).rstrip("\n") + "\n"
 
 
+# --- root REVIEW.md: the rulebook Claude Code's built-in /code-review reads ---
+# DECIDED 2026-12-07 (Ben): casual "review this code" goes to Claude Code's
+# built-in /code-review, which follows the ROOT REVIEW.md on the default branch
+# (Claude Code 2.1.333+; rules past 150,000 bytes are skipped). We feed it the
+# review.* rules (full text) plus the reviewer-framed review_note checklist.
+# Rendered per profile at adapters/<profile>/root/REVIEW.md (wf scaffold copies
+# it to a new project's root); the ROOT_REVIEW_PROFILE render is also written to
+# this repo's own root REVIEW.md. Both are drift-gated by --check (doctor 11).
+ROOT_REVIEW_PROFILE = "civilian"
+ROOT_REVIEW_REL = "root/REVIEW.md"
+REVIEW_MAX_BYTES = 150_000  # Claude Code skips REVIEW.md rules past this size
+
+
+def render_root_review(rules: list[dict], profile: dict) -> str:
+    out = _banner_lines() + [
+        "<!-- This is the REVIEW.md that Claude Code's built-in /code-review reads "
+        "(root of the default branch). -->",
+        "",
+        f"# REVIEW.md — code-review rules (profile: {profile['id']})",
+        "",
+        "Guidance for Claude Code's built-in `/code-review` (the default for a "
+        "plain \"review this code\"). Explicit adversarial / BMAD / multi-layer "
+        "reviews use the `bmad-code-review` skill instead.",
+        "",
+    ]
+    out += _render_note_block(profile)
+    out += [
+        "## Scope",
+        "- Review only what changed; do not broaden scope or start new work.",
+        "- Check the change against its stated intent / acceptance criteria.",
+        "- Separate validated findings from suspected ones; never fake a green check.",
+        "",
+        "# Review rules",
+        "",
+    ]
+    out += _heading_block(_ns(rules, "review")) or ["- (none for this profile)", ""]
+    checklist = [r for r in rules if r.get("review_note")]
+    if checklist:
+        out += ["# Rookie-mistake checklist", "",
+                "Look for these in the code area each item names.", ""]
+        for r in checklist:
+            pg = r.get("path_group")
+            where = f" _(area: {pg})_" if pg else ""
+            note = " ".join(r["review_note"].split())
+            out.append(f"- **{r['summary']}**{where} {note}  "
+                       f"<!-- rule:{r['id']} severity:{r['severity']} review -->")
+    text = "\n".join(out).rstrip("\n") + "\n"
+    if len(text.encode("utf-8")) > REVIEW_MAX_BYTES:
+        _die(f"REVIEW.md for profile '{profile['id']}' exceeds {REVIEW_MAX_BYTES} "
+             f"bytes; Claude Code would skip rules past that point")
+    return text
+
+
 # target id -> emit(selected, profile, path_groups) -> [(relpath, content)].
 # Most targets emit a single file; `local` emits three role-specific surfaces;
 # `copilot` emits the repo-wide file plus one path-scoped file per path_group
@@ -794,6 +847,11 @@ def build() -> dict[Path, str]:
             for relpath, content in emit(selected, profile, path_groups):
                 out_path = ADAPTERS_DIR / profile["id"] / relpath
                 outputs[out_path] = content
+            if target == "claude":
+                review = render_root_review(selected, profile)
+                outputs[ADAPTERS_DIR / profile["id"] / ROOT_REVIEW_REL] = review
+                if profile["id"] == ROOT_REVIEW_PROFILE:
+                    outputs[REPO_ROOT / "REVIEW.md"] = review
             # Epic F: additive role/mode surfaces (no impact on rule output).
             for relpath, content in _emit_roles_modes(profile, target, roles, modes):
                 outputs[ADAPTERS_DIR / profile["id"] / relpath] = content
@@ -1034,6 +1092,25 @@ def cmd_selftest() -> int:
     if compact_checked == 0:
         print("compact selftest: WARNING — no compact profile exercised")
 
+    # --- root REVIEW.md (built-in /code-review): every selected review.* rule
+    # and review_note rule renders, and the file stays under Claude Code's cap.
+    review_checked = 0
+    for profile in profiles:
+        sel = select(rules, profile, "claude", targets["claude"])
+        txt = render_root_review(sel, profile)
+        for r in sel:
+            if r["id"].startswith("review.") or r.get("review_note"):
+                review_checked += 1
+                if f"<!-- rule:{r['id']} " not in txt:
+                    print(f"REVIEW.md selftest: FAIL — {profile['id']} dropped "
+                          f"{r['id']}"); problems += 1
+        if len(txt.encode("utf-8")) > REVIEW_MAX_BYTES:
+            print(f"REVIEW.md selftest: FAIL — {profile['id']} over "
+                  f"{REVIEW_MAX_BYTES} bytes"); problems += 1
+    if review_checked == 0:
+        print("REVIEW.md selftest: FAIL — no review rule rendered (toothless)")
+        problems += 1
+
     if problems:
         print(f"\nadapter selftest: {problems} problem(s).")
         return 1
@@ -1041,7 +1118,8 @@ def cmd_selftest() -> int:
           f"{checked_review} review + {checked_codex} Codex section render(s) "
           f"across {len(profiles)} profile(s)); roles/modes OK ({checked_roles} "
           f"role render(s), {plan_checked} plan-mode no-edit check(s)); compact OK ({compact_checked} "
-          f"profile(s): hi full, lo short-form).")
+          f"profile(s): hi full, lo short-form); REVIEW.md OK ({review_checked} "
+          f"review rule render(s)).")
     return 0
 
 

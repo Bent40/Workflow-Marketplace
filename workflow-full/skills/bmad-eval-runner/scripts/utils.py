@@ -260,6 +260,33 @@ def canary_hits(raw: str, canaries: dict) -> list:
     return sorted({name for token, name in canaries.items() if token and token in raw})
 
 
+def model_output(raw: str) -> str:
+    """Only what the MAIN model itself wrote: assistant text blocks, text
+    deltas and the final result string. Tool results are left out, because a
+    Read of a SKILL.md puts that skill's canary into the stream without the
+    model ever acting on the skill (it was only looking around)."""
+    out: list[str] = []
+    for line in raw.splitlines():
+        try:
+            evt = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(evt, dict) or evt.get("parent_tool_use_id"):
+            continue
+        t = evt.get("type")
+        if t == "assistant":
+            for item in (evt.get("message") or {}).get("content", []) or []:
+                if isinstance(item, dict) and item.get("type") == "text":
+                    out.append(str(item.get("text", "")))
+        elif t == "result" and isinstance(evt.get("result"), str):
+            out.append(evt["result"])
+        elif t == "stream_event":
+            d = (evt.get("event") or {}).get("delta") or {}
+            if d.get("type") == "text_delta":
+                out.append(str(d.get("text", "")))
+    return "\n".join(out)
+
+
 def kill_tree(proc) -> None:
     """Stop claude AND its children. On Windows a claude.cmd shim runs under
     cmd.exe, and killing only that leaves node running."""

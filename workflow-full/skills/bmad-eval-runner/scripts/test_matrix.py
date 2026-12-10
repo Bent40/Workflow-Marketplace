@@ -66,6 +66,27 @@ class Detection(unittest.TestCase):
         self.assertEqual((sc["pass"], sc["failure"], sc["stolen_by"]),
                          (False, "stolen", ["outside:code-review"]))
 
+    def test_browsing_skill_files_is_not_a_fire(self):
+        # The model Reads three SKILL.md files looking for a story skill; the
+        # tool results echo every canary. None of them was loaded.
+        def read(n):
+            return {"type": "assistant", "message": {"model": "m", "content": [
+                {"type": "tool_use", "name": "Read", "input": {"file_path": f"/p/.claude/skills/{n}/SKILL.md"}}]}}
+        def res(tok):
+            return {"type": "user", "message": {"content": [
+                {"type": "tool_result", "content": f"body ... reply with {tok}"}]}}
+        toks = list(TOK)
+        raw = stream(INIT, START, read("skill-a"), res(toks[0]), read("skill-b"), res(toks[1]),
+                     read("skill-c"), res(toks[2]), say("No story skill here."), OK)
+        self.assertEqual(rm.judge_matrix_run(raw, TOK, "skill-a")["fired"], [])
+        # negative control: when the model then says skill-b's canary, skill-b fired
+        raw2 = stream(INIT, START, read("skill-a"), res(toks[0]), read("skill-b"), res(toks[1]),
+                      say(toks[1]), OK)
+        self.assertEqual(rm.judge_matrix_run(raw2, TOK, "skill-a")["fired"], ["skill-b"])
+        # a single Read is still a load (unchanged rule)
+        raw3 = stream(INIT, START, read("skill-c"), res(toks[2]), say("ok"), OK)
+        self.assertEqual(rm.judge_matrix_run(raw3, TOK, "skill-a")["fired"], ["skill-c"])
+
     def test_negative_control_wrong_canary(self):
         out = rm.judge_matrix_run(stream(INIT, START, say("ROUTED-dddddddddddd"), OK), TOK, "skill-a")
         self.assertEqual(out["fired"], [])

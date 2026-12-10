@@ -1,6 +1,6 @@
 ---
 name: bmad-ux
-description: Plan UX patterns and design specifications. Use when the user says "lets create UX design" or "create UX specifications" or "help me plan the UX"
+description: Plan UX patterns and design specifications (DESIGN.md and EXPERIENCE.md) for an app or product. Use when the user says "lets create UX design" or "create UX specifications" or "help me plan the UX". Not for game UI, HUD or in-game menus (use gds-ux)
 ---
 # BMad UX
 

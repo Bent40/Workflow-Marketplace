@@ -8,12 +8,19 @@ Driven by core/memory/memory-contract.yaml (the file set + required sections).
   check   — fail-closed: every file exists and every required section is present.
   refresh — ADVISORY packet (empty sections, TODO placeholders, empty Next
             actions, empty Decisions). Never writes anything.
+  index   — agent memory INDEX hygiene (a Claude Code auto-memory dir: a
+            MEMORY.md index + one file per subject). Flags an index line over
+            the line cap, an index past the load limit, a memory file over its
+            size limit, and an index link to a missing file; suggests the
+            split. Read-only. (memory.supersede_not_append)
 
 Exit codes: check → 0 ok / 1 violations / 2 contract error.
+            index → 0 ok / 1 findings / 2 no MEMORY.md in --dir.
             init/refresh → 0 (2 on contract error).
 
 Usage:
     wf memory init|check|refresh [--dir PATH]
+    wf memory index --dir MEMORY_DIR [--line-cap N] [--file-cap BYTES]
     wf memory --selftest
 """
 from __future__ import annotations
@@ -189,6 +196,69 @@ def cmd_refresh(mem_dir: Path, contract: dict[str, dict], quiet: bool = False) -
     return 0
 
 
+# ── index: agent memory index hygiene ───────────────────────────────────────
+# Limits. Claude Code loads the first 200 lines or 25 KB of MEMORY.md, whichever
+# comes first (MEASURED: code.claude.com/docs/en/memory, read 2026-12-04);
+# anything past that is not loaded at session start. The line and file caps
+# are CHOSEN defaults (tunable): an index line is a one-line pointer, and some
+# memory services show only the first 4 KB of a file on recall.
+INDEX_LOAD_LINES = 200
+INDEX_LOAD_BYTES = 25 * 1024
+INDEX_LINE_CAP = 200
+FILE_CAP = 4096
+LINK_RE = re.compile(r"\]\(([^)\s#]+\.md)(?:#[^)\s]*)?\)|\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
+CODE_RE = re.compile(r"`[^`]*`")
+
+
+def compute_index(mem_dir: Path, line_cap: int = INDEX_LINE_CAP,
+                  file_cap: int = FILE_CAP) -> list[str]:
+    index = mem_dir / "MEMORY.md"
+    if not index.is_file():
+        _die(f"no MEMORY.md in {mem_dir} (pass the memory dir with --dir)")
+    raw = index.read_bytes()
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    out: list[str] = []
+    if len(lines) > INDEX_LOAD_LINES or len(raw) > INDEX_LOAD_BYTES:
+        out.append(f"MEMORY.md: {len(lines)} lines / {len(raw)} bytes — past the load "
+                   f"limit ({INDEX_LOAD_LINES} lines or {INDEX_LOAD_BYTES} bytes); the "
+                   "tail is not loaded. Split: move detail into subject files, keep "
+                   "one pointer line each")
+    for n, ln in enumerate(lines, 1):
+        if len(ln) > line_cap:
+            fix = ("Shorten the hook; the detail belongs in the linked file"
+                   if LINK_RE.search(ln) else
+                   "Split: move the body into its own file and leave "
+                   "`- [name](name.md) — one-line hook`")
+            out.append(f"MEMORY.md:{n}: line is {len(ln)} chars (cap {line_cap}) — "
+                       f"\"{ln[:60].strip()}…\". {fix}")
+        for m in LINK_RE.finditer(CODE_RE.sub("", ln)):
+            target = (m.group(1) or m.group(2)).strip()
+            if "://" in target or not target:
+                continue
+            if not target.endswith(".md"):
+                target += ".md"
+            if not (mem_dir / target).is_file():
+                out.append(f"MEMORY.md:{n}: points to {target}, which does not exist")
+    for f in sorted(mem_dir.glob("*.md")):
+        if f.name == "MEMORY.md":
+            continue
+        size = f.stat().st_size
+        if size > file_cap:
+            out.append(f"{f.name}: {size} bytes (limit {file_cap}) — recall may cut "
+                       "it. Split by subject, or summarize the oldest part")
+    return out
+
+
+def cmd_index(mem_dir: Path, line_cap: int, file_cap: int, quiet: bool = False) -> int:
+    findings = compute_index(mem_dir, line_cap, file_cap)
+    if not quiet:
+        for f in findings:
+            print(f"FIX  {f}")
+        print(f"memory index: {len(findings)} finding(s)." if findings
+              else "memory index: OK.")
+    return 1 if findings else 0
+
+
 def selftest() -> int:
     contract = load_contract()
     problems: list[str] = []
@@ -236,24 +306,59 @@ def selftest() -> int:
                     if n == "current-state.md" for f in fs if "Done" in f]
             if done:
                 problems.append(f"refresh flagged a section with nested content: {done}")
+    # index hygiene: clean index passes; each limit fires on its own
+    with tempfile.TemporaryDirectory() as dd:
+        d = Path(dd)
+        (d / "a.md").write_text("---\nname: a\n---\nfact\n")
+        (d / "MEMORY.md").write_text("- [a](a.md) — short hook\n- [[a]] again\n"
+                                     "- [[a|Alias]] · [[a.md]] · [[a#part]] · [x](a.md#top)\n"
+                                     "- run `[[ -f x ]]` · [site](https://e.x/p.md)\n")
+        if compute_index(d):
+            problems.append(f"index: clean index flagged: {compute_index(d)}")
+        (d / "MEMORY.md").write_text("- [a](a.md) — " + "x" * 300 + "\n")
+        if not any("chars (cap" in f for f in compute_index(d)):
+            problems.append("index: long index line not flagged")
+        for bad in ("- [b](b.md) — gone\n", "- [[b]]\n", "- [[b|Alias]]\n",
+                    "- [b](b.md#top)\n"):
+            (d / "MEMORY.md").write_text(bad)
+            if not any("b.md, which does not exist" in f for f in compute_index(d)):
+                problems.append(f"index: link to a missing file not flagged: {bad.strip()}")
+        (d / "MEMORY.md").write_text("- [a](a.md) — ok\n" * (INDEX_LOAD_LINES + 1))
+        if not any("past the load limit" in f for f in compute_index(d)):
+            problems.append("index: index past the load limit not flagged")
+        (d / "MEMORY.md").write_text("- [a](a.md) — ok\n")
+        (d / "a.md").write_text("y" * (FILE_CAP + 1))
+        if not any("a.md:" in f and "limit" in f for f in compute_index(d)):
+            problems.append("index: oversized memory file not flagged")
+        if cmd_index(d, INDEX_LINE_CAP, FILE_CAP, quiet=True) != 1:
+            problems.append("index: findings did not exit 1")
     if problems:
         print("wf memory selftest: FAIL — " + "; ".join(problems))
         return 1
     print("wf memory selftest: PASS (init idempotent, check fail-closed, "
-          "refresh advisory findings)")
+          "refresh advisory findings, index flags long lines / load limit / "
+          "missing links / oversized files)")
     return 0
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="wf memory")
-    ap.add_argument("action", nargs="?", choices=["init", "check", "refresh"])
+    ap.add_argument("action", nargs="?", choices=["init", "check", "refresh", "index"])
+    ap.add_argument("--line-cap", type=int, default=INDEX_LINE_CAP,
+                    help=f"index: max chars per MEMORY.md line (CHOSEN default {INDEX_LINE_CAP})")
+    ap.add_argument("--file-cap", type=int, default=FILE_CAP,
+                    help=f"index: max bytes per memory file (CHOSEN default {FILE_CAP})")
     ap.add_argument("--dir", default=None, help="memory dir (default: ./memory)")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
     if not args.action:
-        ap.error("an action (init|check|refresh) or --selftest is required")
+        ap.error("an action (init|check|refresh|index) or --selftest is required")
+    if args.action == "index":
+        if not args.dir:
+            ap.error("index needs --dir (the agent memory dir holding MEMORY.md)")
+        return cmd_index(Path(args.dir).expanduser(), args.line_cap, args.file_cap)
     contract = load_contract()
     mem_dir = Path(args.dir) if args.dir else Path.cwd() / "memory"
     return {"init": cmd_init, "check": cmd_check,

@@ -8,7 +8,7 @@ applies_to:
   - copilot
   - local
 summary: Persistent project facts supersede — record the new value (it closes the old) and retract a fact that stops holding; trust live recall.
-short_form: When a project fact changes, record the new one (wf learn add auto-supersedes the contradicting live fact) and retract a fact that no longer holds — never let stale and current facts both sit live.
+short_form: When a project fact changes, record the new one (wf learn add auto-supersedes the contradicting live fact) and retract a fact that no longer holds — never let stale and current facts both sit live. Keep an agent memory index to one-line pointers inside its load limit (wf memory index).
 full_text: |
   A persistent project-fact store is only trustworthy if a CHANGED fact does not
   leave its stale predecessor live next to it. When a durable project-operational
@@ -22,3 +22,10 @@ full_text: |
   and correct (no "FOO=bar" sitting beside a later "FOO=baz"). Scope stays as ever:
   only durable facts ABOUT THE PROJECT belong here — never ephemeral toolset/skill
   reflections (CLAUDE.md, DECISIONS D4).
+
+  The same holds for an agent's own memory index (e.g. a Claude Code MEMORY.md
+  with one file per subject): an index line is a one-line pointer, not the
+  fact itself, and the index must stay inside what gets loaded. `wf memory
+  index --dir <memory dir>` flags an index line over its cap, an index past the
+  load limit, a memory file over its size limit and a link to a missing file,
+  and says how to split each one.

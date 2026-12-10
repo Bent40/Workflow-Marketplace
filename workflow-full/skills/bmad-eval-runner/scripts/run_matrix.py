@@ -51,6 +51,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from utils import (  # noqa: E402
     auth_preflight,
     canary_hits,
+    model_output,
     claude_executable,
     first_lines,
     init_skills,
@@ -199,14 +200,38 @@ def outside_skills(raw: str, names: list[str]) -> list[str]:
     return sorted(found)
 
 
+def installed_skill_calls(raw: str, names: list[str]) -> list[str]:
+    """Installed skills the main model called the Skill tool on (not Read)."""
+    found: set[str] = set()
+    for line in raw.splitlines():
+        try:
+            evt = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(evt, dict) or evt.get("type") != "assistant" or evt.get("parent_tool_use_id"):
+            continue
+        for item in (evt.get("message") or {}).get("content", []):
+            if isinstance(item, dict) and item.get("type") == "tool_use" and item.get("name") == "Skill":
+                n = str((item.get("input") or {}).get("skill", "")).strip().lstrip("/").split(":")[-1]
+                if n in names:
+                    found.add(n)
+    return sorted(found)
+
+
 def judge_matrix_run(raw: str | None, canaries: dict[str, str], expected_skill: str) -> dict:
     """One run's outcome: {"fired": [...], "signals": {name: [...]}, "error"}.
     fired None = UNMEASURED."""
     if not raw:
         return {"fired": None, "signals": {}, "error": "claude produced no output"}
     names = sorted(set(canaries.values()))
-    by_canary = canary_hits(raw, canaries)
+    # Canary only from the model's own words, never from a tool result (a Read
+    # of a SKILL.md echoes its canary). A run that only Read 2+ skills' files
+    # without calling Skill on any was browsing for a skill, not loading one.
+    by_canary = canary_hits(model_output(raw), canaries)
     by_tool, _, _ = tool_fires(raw, names)
+    called = installed_skill_calls(raw, names)
+    if len(by_tool) >= 2 and not called:
+        by_tool = []
     by_outside = outside_skills(raw, names)
     fired = sorted(set(by_canary) | set(by_tool) | set(by_outside))
     signals = {n: [s for s, hits in (("canary", by_canary), ("tool", by_tool),
@@ -257,7 +282,7 @@ def run_matrix_query(query: str, skills: dict[str, dict], expected_skill: str,
                 st["tstate"].get("fired", []), st["tstate"].get("others", 0), False)
             if done:
                 return True
-            if (fired or canary_hits(complete, canaries)) and st["first_fire"] is None:
+            if (fired or canary_hits(model_output(complete), canaries)) and st["first_fire"] is None:
                 st["first_fire"] = time.time()
             if st["first_fire"] is not None:
                 return time.time() - st["first_fire"] > FIRE_GRACE_SECS

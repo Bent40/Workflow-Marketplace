@@ -8,7 +8,7 @@ applies_to:
   - copilot
   - local
 summary: "Small fast steps; say what is lost before cutting; close finished threads, keep the rest moving; after 3 failed attempts get a review, then bring it to the owner."
-short_form: 'Work in small, fast steps. Before cutting or disabling anything, say what we lose — fix rather than disable. Done thread → close it; otherwise keep it moving. Not fixed after 3 attempts → get an independent review, then bring it to the owner with the review.'
+short_form: 'Work in small, fast steps. Before cutting or disabling anything, say what we lose — fix rather than disable. Done thread → close it; otherwise keep it moving. Not fixed after 3 attempts → get an independent review, then bring it to the owner with the review. A standing rule the owner gives goes into the project''s CLAUDE.md "Project notes", not only into memory.'
 full_text: |
   - Small, fast steps the owner can follow and stop.
   - Before cutting or disabling anything, say what we lose; prefer the fix
@@ -21,6 +21,11 @@ full_text: |
     then bring it to the owner with the attempts and the review. For a
     third-party defect, guardrails.two_strikes_third_party switches layer after
     two.
+  - When the owner states a standing rule ("from now on…", "never…"), write it
+    into the project's CLAUDE.md "Project notes" (outside the `wf start`
+    markers) as well as into memory. Memory can be cut, truncated or not
+    loaded; the always-loaded file is where a standing rule survives.
+    `wf start --verify` flags notes that no longer match the project.
 see_also:
   - quality.fix_over_disable
   - autonomy.work_until_stagnation

@@ -1,6 +1,6 @@
 ---
 name: workflow-cli
-description: 'Use the workflow `wf` command-line tools on the current project: boot scan and adoption plan (wf start), structural map instead of grepping (wf map), function catalog and probes (wf describe), project starter (wf scaffold), skill-pack install into a repo (wf install), spec pack, story-completion audit, learnings store, memory pack, guardrails, file leases, real-browser E2E (wf browse), mutation gate, local-model baselines, usage readout. Use when the user says "wf <command>", asks to map/scan/audit the project with workflow, or a task matches one of the tools below. Distinct from workflow-find (finds skills) and bmad-help (BMAD phase routing).'
+description: 'Use the workflow `wf` command-line tools on the current project: boot scan and adoption plan (wf start), structural map instead of grepping (wf map), function catalog and probes (wf describe), project starter (wf scaffold), skill-pack install into a repo (wf install), spec pack, story-completion audit, learnings store (wf learn: add/save a learning), memory pack, guardrails, file leases, real-browser E2E (wf browse), mutation gate, local-model baselines, usage readout. Use when the user says "wf <command>", asks to map/scan/audit the project with workflow, or a task matches one of the tools below. Distinct from workflow-find (finds skills) and bmad-help (BMAD phase routing).'
 ---
 
 # workflow-cli — the `wf` tools
@@ -27,6 +27,8 @@ carry on without it. The tools need Python 3 and PyYAML (`pip install pyyaml`).
 | Spot weakened tests in a diff (deleted/skipped tests, removed asserts, gate edits, `--no-verify`) | `wf audit --test-changes --base <ref>` |
 | Durable project learnings (add, search, supersede, retract) | `wf learn add|search|list` |
 | Project memory pack (state, decisions, risks, next actions) | `wf memory init|check|refresh` |
+| Agent memory index too long, or a memory file too big | `wf memory index --dir <memory dir>` (read-only) |
+| Does CLAUDE.md's `wf start` block / Project notes still match the project? | `wf start --verify --dir <abs path>` (read-only; exit 1 = stale) |
 | Run the project's declared validation commands | `wf validate` |
 | Context-tag bundles of paths for a task | `wf context list|show|pack` |
 | Split a story into small local-model task packets | `wf split-task <story.md>` |
